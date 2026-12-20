@@ -54,6 +54,8 @@ export default function AccessControlPage({
   const [inviting, setInviting] = useState(false);
   const [savingMember, setSavingMember] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [inviteProfessionalId, setInviteProfessionalId] = useState<string>();
+  const [professionalRequired, setProfessionalRequired] = useState(false);
   const [form] = Form.useForm();
 
   const loadMembers = useCallback(async () => {
@@ -76,13 +78,17 @@ export default function AccessControlPage({
 
   useEffect(() => { void loadMembers(); }, [loadMembers]);
 
-  const inviteStaff = async (values: { email: string; professionalId: string }) => {
+  const inviteStaff = async (values: { email: string }) => {
+    if (!inviteProfessionalId) {
+      setProfessionalRequired(true);
+      return;
+    }
     setInviting(true);
     try {
       const { data, error } = await client.functions.invoke('invite-staff', {
         body: {
           email: values.email.trim(),
-          professionalId: values.professionalId,
+          professionalId: inviteProfessionalId,
           shopId,
         },
       });
@@ -93,8 +99,9 @@ export default function AccessControlPage({
 
       messageApi.success(data?.invited
         ? `Convite enviado para ${values.email}. O funcionário definirá a própria senha pelo link seguro.`
-        : `Conta existente vinculada a ${professionals.find((person) => person.id === values.professionalId)?.name ?? 'este profissional'}. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`);
+        : `Conta existente vinculada a ${professionals.find((person) => person.id === inviteProfessionalId)?.name ?? 'este profissional'}. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`);
       form.resetFields();
+      setInviteProfessionalId(undefined);
       await loadMembers();
     } catch (error) {
       messageApi.error(`Não foi possível convidar o funcionário: ${error instanceof Error ? error.message : String(error)}`);
@@ -179,8 +186,25 @@ export default function AccessControlPage({
               </Form.Item>
             </Col>
             <Col xs={24} md={9}>
-              <Form.Item name="professionalId" label="Profissional vinculado" rules={[{ required: true, message: 'Escolha o profissional.' }]}>
-                <Select placeholder="Selecione um profissional" options={professionals.map((person) => ({ value: person.id, label: person.name }))} />
+              <Form.Item
+                label="Profissional vinculado"
+                required
+                validateStatus={professionalRequired && !inviteProfessionalId ? 'error' : undefined}
+                help={professionalRequired && !inviteProfessionalId ? 'Escolha o profissional.' : undefined}
+              >
+                <Select
+                  aria-label="Profissional vinculado ao convite"
+                  value={inviteProfessionalId}
+                  placeholder={professionals.length ? 'Selecione um profissional' : 'Cadastre um profissional ativo primeiro'}
+                  showSearch
+                  optionFilterProp="label"
+                  disabled={!professionals.length}
+                  options={professionals.map((person) => ({ value: person.id, label: person.name }))}
+                  onChange={(value: string) => {
+                    setInviteProfessionalId(value);
+                    setProfessionalRequired(false);
+                  }}
+                />
               </Form.Item>
             </Col>
             <Col xs={24} md={6}>

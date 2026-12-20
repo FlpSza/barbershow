@@ -11,7 +11,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+body { margin: 0; min-height: 100vh; }
 button, input, textarea { font: inherit; }
 .app-layout { min-height: 100vh; background: var(--app-bg, #17120f); border-radius: var(--app-radius, 6px); }
 .app-sider { z-index: 20; position: relative; display: flex; flex-direction: column; min-height: 100vh; border-right: 1px solid #49392b; background: var(--app-panel, #1e1714) !important; }
