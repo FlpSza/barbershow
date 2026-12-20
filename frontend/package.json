@@ -1,0 +1,27 @@
+{
+  "name": "barbershow",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/validate-supabase-env.mjs development && vite",
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/validate-supabase-env.mjs production && npm run typecheck && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.0.0",
+    "@supabase/supabase-js": "^2.57.0",
+    "antd": "^6.0.0",
+    "dayjs": "^1.11.23",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.5"
+  }
+}

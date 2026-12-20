@@ -1,0 +1,257 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Card, Col, Form, Input, Row, Select, Space, Spin, Switch, Typography, message } from 'antd';
+import { ReloadOutlined, UserAddOutlined } from '@ant-design/icons';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Professional } from './data';
+import {
+  normalizeStaffPermissions,
+  staffModules,
+  type StaffModuleKey,
+  type StaffPermissions,
+} from './permissions';
+
+const { Text, Title } = Typography;
+
+interface TeamMember {
+  user_id: string;
+  email: string;
+  professional_id: string | null;
+  permissions: StaffPermissions;
+  created_at: string;
+}
+
+async function inviteErrorMessage(error: unknown) {
+  let detail = error instanceof Error ? error.message : String(error);
+  if (error && typeof error === 'object' && 'context' in error && error.context instanceof Response) {
+    try {
+      const body: unknown = await error.context.json();
+      if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') detail = body.error;
+    } catch {
+      // Keep the original Supabase error if the response is not JSON.
+    }
+  }
+  const knownErrors: Record<string, string> = {
+    professional_already_linked: 'Este profissional já está vinculado a outra conta.',
+    account_already_linked: 'Este e-mail já está vinculado a outra barbearia ou função.',
+    owner_required: 'Somente a gerente pode enviar convites.',
+    invited_user_could_not_be_linked: 'O convite foi iniciado, mas o vínculo falhou. Atualize a equipe antes de tentar novamente.',
+  };
+  return knownErrors[detail] ?? detail;
+}
+
+export default function AccessControlPage({
+  client,
+  shopId,
+  professionals,
+}: {
+  client: SupabaseClient;
+  shopId: string;
+  professionals: Professional[];
+}) {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [inviting, setInviting] = useState(false);
+  const [savingMember, setSavingMember] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [form] = Form.useForm();
+
+  const loadMembers = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    const { data, error } = await client.rpc('get_barbershop_team', { p_shop_id: shopId });
+    if (error) {
+      setLoadError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    setMembers(rows.map((member) => ({
+      ...member,
+      permissions: normalizeStaffPermissions(member.permissions),
+    })) as TeamMember[]);
+    setLoading(false);
+  }, [client, shopId]);
+
+  useEffect(() => { void loadMembers(); }, [loadMembers]);
+
+  const inviteStaff = async (values: { email: string; professionalId: string }) => {
+    setInviting(true);
+    try {
+      const { data, error } = await client.functions.invoke('invite-staff', {
+        body: {
+          email: values.email.trim(),
+          professionalId: values.professionalId,
+          shopId,
+        },
+      });
+      if (error) {
+        messageApi.error(`Não foi possível convidar o funcionário: ${await inviteErrorMessage(error)}`);
+        return;
+      }
+
+      messageApi.success(data?.invited
+        ? `Convite enviado para ${values.email}. O funcionário definirá a própria senha pelo link seguro.`
+        : `Conta existente vinculada a ${professionals.find((person) => person.id === values.professionalId)?.name ?? 'este profissional'}. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`);
+      form.resetFields();
+      await loadMembers();
+    } catch (error) {
+      messageApi.error(`Não foi possível convidar o funcionário: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const updatePermission = async (
+    member: TeamMember,
+    module: StaffModuleKey,
+    setting: 'view' | 'edit',
+    checked: boolean,
+  ) => {
+    const next = normalizeStaffPermissions(member.permissions);
+    next[module][setting] = checked;
+
+    if (module === 'agenda' && setting === 'view' && !checked) {
+      next.agenda.edit = false;
+      next.self.view = false;
+      next.self.edit = false;
+    }
+    if (module === 'agenda' && setting === 'edit' && !checked) next.self.edit = false;
+    if (module === 'services' && setting === 'view' && !checked) {
+      next.agenda.edit = false;
+      next.self.edit = false;
+    }
+    if (module === 'self' && setting === 'view' && !checked) next.self.edit = false;
+
+    setSavingMember(member.user_id);
+    const { error } = await client.rpc('set_barbershop_member_permissions', {
+      p_shop_id: shopId,
+      p_user_id: member.user_id,
+      p_permissions: next,
+    });
+    if (error) {
+      messageApi.error(`Não foi possível salvar as permissões: ${error.message}`);
+      setSavingMember('');
+      return;
+    }
+    setMembers((current) => current.map((item) => item.user_id === member.user_id
+      ? { ...item, permissions: next }
+      : item));
+    setSavingMember('');
+  };
+
+  const changeProfessional = async (member: TeamMember, professionalId: string) => {
+    if (professionalId === member.professional_id) return;
+    setSavingMember(member.user_id);
+    const { error } = await client.rpc('add_barbershop_member', {
+      p_email: member.email,
+      p_professional_id: professionalId,
+    });
+    if (error) {
+      messageApi.error(`Não foi possível alterar o profissional: ${error.message}`);
+      setSavingMember('');
+      return;
+    }
+    messageApi.success('Vínculo profissional atualizado.');
+    await loadMembers();
+    setSavingMember('');
+  };
+
+  return <>
+    {contextHolder}
+    <div className="access-page">
+      <div className="page-heading">
+        <div>
+          <Title level={2}>Acessos da equipe</Title>
+          <Text type="secondary">Escolha o que cada funcionário pode consultar e alterar. Faturamento, planos e pagamentos continuam exclusivos da gerente.</Text>
+        </div>
+        <Button icon={<ReloadOutlined />} onClick={() => void loadMembers()} loading={loading}>Atualizar</Button>
+      </div>
+
+      <Card title="Convidar funcionário" className="section-card">
+        <Text type="secondary">O convite chega por e-mail com um link para a pessoa criar a própria senha. Senhas nunca são enviadas por e-mail.</Text>
+        <Form form={form} layout="vertical" onFinish={(values) => void inviteStaff(values)} className="invite-form">
+          <Row gutter={12} align="bottom">
+            <Col xs={24} md={9}>
+              <Form.Item name="email" label="E-mail do funcionário" rules={[{ required: true }, { type: 'email', message: 'Informe um e-mail válido.' }]}>
+                <Input type="email" autoComplete="email" placeholder="funcionario@exemplo.com" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={9}>
+              <Form.Item name="professionalId" label="Profissional vinculado" rules={[{ required: true, message: 'Escolha o profissional.' }]}>
+                <Select placeholder="Selecione um profissional" options={professionals.map((person) => ({ value: person.id, label: person.name }))} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={6}>
+              <Form.Item>
+                <Button type="primary" htmlType="submit" icon={<UserAddOutlined />} loading={inviting} block>Enviar convite</Button>
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Card>
+
+      {loadError && <Alert type="error" showIcon title="Não foi possível carregar a equipe." description={loadError} className="section-card" />}
+      {loading ? <div className="access-loading"><Spin /></div> : members.length === 0 ? (
+        <Card><Text type="secondary">Ainda não há funcionários vinculados a esta barbearia.</Text></Card>
+      ) : (
+        <div className="access-members">
+          {members.map((member) => {
+            const professional = professionals.find((person) => person.id === member.professional_id);
+            return <Card
+              key={member.user_id}
+              title={<Space direction="vertical" size={0}><Text strong>{member.email}</Text><Text type="secondary">{professional?.name ?? 'Profissional não encontrado'}</Text></Space>}
+              extra={savingMember === member.user_id ? <Spin size="small" /> : null}
+            >
+              <Form.Item label="Profissional vinculado">
+                <Select
+                  value={member.professional_id ?? undefined}
+                  options={professionals.map((person) => ({ value: person.id, label: person.name }))}
+                  disabled={savingMember === member.user_id}
+                  onChange={(value) => void changeProfessional(member, value)}
+                />
+              </Form.Item>
+              <div className="permission-list">
+                {staffModules.map((module) => {
+                  const { key, label, editLabel } = module;
+                  const fixedReadOnly = 'fixedReadOnly' in module && module.fixedReadOnly;
+                  const permission = member.permissions[key];
+                  const viewDisabled = key === 'self' && (!member.permissions.agenda.view || !member.permissions.services.view);
+                  const editDisabled = !!fixedReadOnly ||
+                    !permission.view ||
+                    (key === 'agenda' && !member.permissions.services.view) ||
+                    (key === 'self' && (!member.permissions.agenda.edit || !member.permissions.services.view));
+                  return <div className="permission-row" key={key}>
+                    <div className="permission-module">
+                      <Text strong>{label}</Text>
+                      {fixedReadOnly && <Text type="secondary">Somente consulta</Text>}
+                    </div>
+                    <label className="permission-control">
+                      <span>Ver</span>
+                      <Switch
+                        size="small"
+                        checked={permission.view}
+                        disabled={savingMember === member.user_id || viewDisabled}
+                        onChange={(checked) => void updatePermission(member, key, 'view', checked)}
+                      />
+                    </label>
+                    <label className="permission-control permission-edit">
+                      <span>{editLabel}</span>
+                      <Switch
+                        size="small"
+                        checked={permission.edit}
+                        disabled={savingMember === member.user_id || editDisabled}
+                        onChange={(checked) => void updatePermission(member, key, 'edit', checked)}
+                      />
+                    </label>
+                  </div>;
+                })}
+              </div>
+            </Card>;
+          })}
+        </div>
+      )}
+    </div>
+  </>;
+}
