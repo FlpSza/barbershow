@@ -135,6 +135,8 @@ button, input, textarea { font: inherit; }
 .checkout-modal .choice-list .ant-btn { max-width: 100%; height: auto; white-space: normal; }
 .checkout-modal .sale-line > span { min-width: 0; overflow-wrap: anywhere; }
 .choice-list, .time-choices { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.editor-choices.ant-checkbox-group { display: flex; flex-direction: column; flex-wrap: nowrap; max-height: 200px; overflow-y: auto; width: 100%; }
+.editor-choices .ant-checkbox-wrapper { margin: 0; min-height: 44px; padding: 8px; align-items: center; overflow-wrap: anywhere; }
 .sale-line { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid #49392b; }
 .checkout-total { text-align: right; padding-top: 14px; margin-top: 12px; border-top: 1px dashed #49392b; }
 .checkout-total h2 { margin: 3px 0 0 !important; color: #d7a24d; font-family: var(--font-heading, 'Playfair Display'), serif; }

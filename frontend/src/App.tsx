@@ -158,7 +158,7 @@ const supabaseClient: SupabaseClient | null = configured ? createClient(supabase
 
 type PageKey = 'agenda' | 'caixa' | 'clientes' | 'servicos' | 'equipe' | 'assinaturas' | 'estoque' | 'fin' | 'self' | 'acessos' | 'ajustes';
 type ClientCategoryFilter = 'all' | 'normal' | 'vip' | 'subscriber' | 'debt' | 'new';
-type FieldKind = 'text' | 'textarea' | 'number' | 'select' | 'date' | 'time' | 'checkbox' | 'color' | 'multi' | 'client' | 'hidden';
+type FieldKind = 'text' | 'textarea' | 'number' | 'select' | 'date' | 'time' | 'checkbox' | 'color' | 'multi' | 'choices' | 'client' | 'hidden';
 interface FieldOption {
   label: string;
   value: string | number;
@@ -781,7 +781,16 @@ function App() {
       { name: 'proId', label: 'Profissional', type: 'select', required: true, options: activePros.map((p) => ({ value: p.id, label: p.name })) },
       { name: 'date', label: 'Data', type: 'date', required: true },
       { name: 'time', label: 'Horário', type: 'time', required: true },
-      { name: 'services', label: 'Serviços', type: 'multi', required: true, options: state.services.filter((s) => s.active).map((s) => ({ value: s.id, label: `${s.name} · ${money(s.price)}` })) },
+      {
+        name: 'services', label: 'Serviços', type: 'choices', required: true,
+        options: [
+          ...state.services.filter((service) => service.active).map((service) => ({ value: service.id, label: `${service.name} · ${money(service.price)}` })),
+          ...draft.services.filter((id) => !state.services.some((service) => service.id === id && service.active)).map((id) => {
+            const service = state.services.find((item) => item.id === id);
+            return { value: id, label: service ? `${service.name} · inativo` : `Serviço removido · ${id}` };
+          }),
+        ],
+      },
       {
         name: 'categories',
         label: 'Classificações do cliente',
@@ -1760,6 +1769,7 @@ function EditorModal({
           if (kind === 'number') control = <InputNumber min={field.min} max={field.max} precision={field.name === 'cycleMonths' ? 0 : undefined} style={{ width: '100%' }} />;
           else if (kind === 'select') control = <Select options={field.options} disabled={field.disabled} />;
           else if (kind === 'multi') control = <Select mode="multiple" options={field.options} />;
+          else if (kind === 'choices') control = <Checkbox.Group aria-label={field.label} className="editor-choices" options={field.options} />;
           else if (kind === 'client') control = (
             <AutoComplete
               placeholder="Digite ou selecione um cliente"
