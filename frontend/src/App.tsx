@@ -1676,6 +1676,7 @@ function AgendaPage({
 }) {
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [professionalFilter, setProfessionalFilter] = useState('');
   const [draggingAppointmentId, setDraggingAppointmentId] = useState<string | null>(null);
   const pointerDrag = useRef<{ id: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
@@ -1688,7 +1689,18 @@ function AgendaPage({
       window.clearInterval(clockTimer);
     };
   }, []);
-  const appointments = state.appts.filter((item) => item.date === date && item.status !== 'cancelado').sort((a, b) => a.start - b.start);
+  const dayAppointments = state.appts.filter((item) => item.date === date && item.status !== 'cancelado').sort((a, b) => a.start - b.start);
+  const allProfessionals = state.pros.filter((person) => person.active || dayAppointments.some((item) => item.proId === person.id));
+  const selectedProfessionalId = professionalFilter === 'all' || allProfessionals.some((person) => person.id === professionalFilter)
+    ? professionalFilter
+    : allProfessionals[0]?.id ?? 'all';
+  const professionals = selectedProfessionalId === 'all'
+    ? allProfessionals
+    : allProfessionals.filter((person) => person.id === selectedProfessionalId);
+  const selectedActiveProfessional = state.pros.find((person) => person.id === selectedProfessionalId && person.active);
+  const appointments = selectedProfessionalId === 'all'
+    ? dayAppointments
+    : dayAppointments.filter((item) => item.proId === selectedProfessionalId);
   const expected = appointments.filter((item) => item.status !== 'faltou').reduce((sum, item) =>
     sum + item.services.reduce((subtotal, id) => subtotal + (state.services.find((service) => service.id === id)?.price ?? 0), 0), 0);
   const birthdays = state.clients.filter((item) => item.birth && item.birth.slice(5) === date.slice(5));
@@ -1704,7 +1716,6 @@ function AgendaPage({
     ? Math.min(1, Math.max(0.6, (viewportHeight - 290) / timelineDuration))
     : 1;
   const timelineHeight = timelineDuration * pixelsPerMinute;
-  const professionals = state.pros.filter((person) => person.active || appointments.some((item) => item.proId === person.id));
   const timelineAppointments = appointments.filter((item) => item.start < close && item.start + Math.max(1, item.dur) > open);
   const dateLabel = new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', {
     weekday: 'long',
@@ -1734,11 +1745,23 @@ function AgendaPage({
         subtitle={`${state.config.name} · ${appointments.length} agendamento(s)`}
         action={(
           <Space wrap className="agenda-date-nav">
+            {allProfessionals.length > 0 && (
+              <Select
+                aria-label="Filtrar por barbeiro"
+                className="agenda-professional-filter"
+                value={selectedProfessionalId}
+                onChange={setProfessionalFilter}
+                options={[
+                  { value: 'all', label: 'Todos os barbeiros' },
+                  ...allProfessionals.map((person) => ({ value: person.id, label: person.name })),
+                ]}
+              />
+            )}
             <Button aria-label="Dia anterior" onClick={() => shiftDate(-1)}>‹</Button>
             <Button onClick={() => onDate(today())}>Hoje</Button>
             <Button aria-label="Próximo dia" onClick={() => shiftDate(1)}>›</Button>
             <Input type="date" aria-label="Escolher data" value={date} onChange={(event) => onDate(event.target.value)} />
-            {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate()}>Agendar</Button>}
+            {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate(selectedActiveProfessional ? { proId: selectedActiveProfessional.id } : undefined)}>Agendar</Button>}
           </Space>
         )}
       />
@@ -1806,7 +1829,9 @@ function AgendaPage({
                     }),
                     ...(item.label === 'encaixe' ? [{ className: 'encaixe', text: 'Encaixe' }] : []),
                   ];
-                  const appointmentCategory = categories[0] ?? (item.label === 'encaixe' ? 'encaixe' : null);
+                  const appointmentCategory = categories.includes('debt')
+                    ? 'debt'
+                    : categories[0] ?? (item.label === 'encaixe' ? 'encaixe' : null);
                   const actionItems: NonNullable<MenuProps['items']> = [];
                   const canEditAppointment = canEdit && (canBill || item.status !== 'concluido');
                   const canMoveAppointment = canEditAppointment && !item.saleId && !item.subscriptionCreditUsed;
@@ -1821,7 +1846,7 @@ function AgendaPage({
                       style={{
                         top,
                         height,
-                        borderLeftColor: person.color,
+                        borderLeftColor: categories.includes('debt') ? '#ed6b6b' : person.color,
                         '--agenda-status-color': statusColors[item.status],
                       } as React.CSSProperties}
                     >
