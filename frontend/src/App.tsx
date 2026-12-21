@@ -2448,20 +2448,52 @@ function FinancePage({
     <PageHeading
       title="Financeiro"
       subtitle={`${formatDate(startDate)} a ${formatDate(endDate)}`}
-      action={<DatePicker.RangePicker
-        value={[dayjs(startDate), dayjs(endDate)]}
-        format="DD/MM/YYYY"
-        presets={rangePresets}
-        allowClear={false}
-        disabledDate={(current) => current.isAfter(endToday, 'day')}
-        placeholder={['Data inicial', 'Data final']}
-        onChange={(dates) => {
-          if (dates?.[0] && dates[1]) {
-            onPeriodChange(dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD'));
-          }
-        }}
-        style={{ width: 290, maxWidth: '100%' }}
-      />}
+      action={(
+        <div className="finance-period-filter">
+          <DatePicker.RangePicker
+            className="finance-period-desktop"
+            value={[dayjs(startDate), dayjs(endDate)]}
+            format="DD/MM/YYYY"
+            presets={rangePresets}
+            allowClear={false}
+            disabledDate={(current) => current.isAfter(endToday, 'day')}
+            placeholder={['Data inicial', 'Data final']}
+            onChange={(dates) => {
+              if (dates?.[0] && dates[1]) {
+                onPeriodChange(dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD'));
+              }
+            }}
+            style={{ width: '100%' }}
+          />
+          <div className="finance-period-mobile">
+            <label>
+              <span>De</span>
+              <Input
+                type="date"
+                aria-label="Data inicial"
+                value={startDate}
+                max={endDate}
+                onChange={(event) => {
+                  if (event.target.value) onPeriodChange(event.target.value, endDate);
+                }}
+              />
+            </label>
+            <label>
+              <span>Até</span>
+              <Input
+                type="date"
+                aria-label="Data final"
+                value={endDate}
+                min={startDate}
+                max={endToday.format('YYYY-MM-DD')}
+                onChange={(event) => {
+                  if (event.target.value) onPeriodChange(startDate, event.target.value);
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      )}
     />
     <Row gutter={[16, 16]} className="stat-row">
       <Col xs={12} xl={4}><Card><Statistic title="Faturamento" value={revenue} precision={2} prefix="R$" /></Card></Col>
