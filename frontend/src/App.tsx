@@ -490,6 +490,19 @@ function App() {
         || typeof professional.id !== 'string'
         || !professional.id.trim(),
       );
+    const needsServiceIds = Array.isArray(row.state.services)
+      && row.state.services.some((service: unknown) =>
+        !service
+        || typeof service !== 'object'
+        || !('id' in service)
+        || typeof service.id !== 'string'
+        || !service.id.trim(),
+      );
+    if (needsServiceIds && membership.role !== 'owner') {
+      loadedUser.current = '';
+      setWorkspaceError('Alguns serviços precisam ser corrigidos. Peça à gerente para entrar no sistema e aguardar a sincronização.');
+      return;
+    }
     const loaded = normalizeBarberState(row.state as Partial<BarberState>);
     stateRef.current = loaded;
     setState(loaded);
@@ -505,7 +518,7 @@ function App() {
     setStaffPermissions(normalizeStaffPermissions(membership.permissions));
     setShopId(membership.shop_id);
     setSyncStatus(`Sincronizado · ${activeSession.user.email ?? ''}`);
-    if (needsProfessionalIds) updateState((current) => current);
+    if (needsProfessionalIds || needsServiceIds) updateState((current) => current);
   }, [client, updateState]);
 
   useEffect(() => {
@@ -1106,7 +1119,7 @@ function App() {
       if (!restored?.config || !Array.isArray(restored.pros) || !Array.isArray(restored.appts)) {
         throw new Error('O arquivo não contém um backup de barbearia válido.');
       }
-      updateState(() => restored);
+      updateState(() => normalizeBarberState(restored));
       msg.success('Backup restaurado e sincronizado.');
     } catch (error) {
       msg.error(error instanceof Error ? error.message : 'Arquivo de backup inválido.');
@@ -1370,7 +1383,7 @@ function App() {
               onClose={() => setEditor(null)}
               onInvalid={() => msg.error('Confira os campos obrigatórios destacados.')}
               onSave={(values) => {
-                if (editor.onSave(values) !== false) setEditor(null);
+                if (editor.onSave({ ...editor.values, ...values }) !== false) setEditor(null);
               }}
             />
           )}
@@ -1988,6 +2001,7 @@ function AgendaPage({
                     <div
                       className={`agenda-appointment ${item.status}${appointmentCategory ? ` label-${appointmentCategory}` : ''}${draggingAppointmentId === item.id ? ' dragging' : ''}`}
                       key={item.id}
+                      onClick={(event) => event.stopPropagation()}
                       style={{
                         top,
                         height,
@@ -2066,7 +2080,8 @@ function AgendaPage({
                         trigger={['click']}
                         menu={{
                           items: actionItems,
-                          onClick: ({ key }) => {
+                          onClick: ({ key, domEvent }) => {
+                            domEvent.stopPropagation();
                             if (key === 'edit') onEdit(item);
                             if (key === 'checkout') onCheckout(item);
                             if (key === 'delete') onDelete(item);
@@ -2821,7 +2836,7 @@ function SettingsPage({
               <Col xs={24} md={12}><Form.Item name="name" label="Nome da barbearia" rules={[{ required: true }]}><Input maxLength={120} /></Form.Item></Col>
               <Col xs={24} md={12}><Form.Item name="tagline" label="Slogan"><Input /></Form.Item></Col>
               <Col xs={24} md={6}><Form.Item name="emoji" label="Emoji"><Input maxLength={4} /></Form.Item></Col>
-              <Col xs={24} md={6}><Form.Item name="logo" label="Logo (imagem redimensionada)"><Space wrap className="settings-logo-actions"><Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void uploadLogo(file); return false; }}><Button>Escolher logo</Button></Upload>{state.config.logo && <Button onClick={() => { form.setFieldValue('logo', ''); form.submit(); }}>Remover</Button>}</Space></Form.Item></Col>
+              <Col xs={24} md={6}><Form.Item label="Logo (imagem redimensionada)"><div className="settings-logo-actions"><Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void uploadLogo(file); return false; }}><Button>Escolher logo</Button></Upload>{state.config.logo && <Button onClick={() => { form.setFieldValue('logo', ''); form.submit(); }}>Remover</Button>}</div></Form.Item><Form.Item name="logo" hidden><Input /></Form.Item></Col>
               <Col xs={24} md={6}><Form.Item name="open" label="Abre às"><Input type="time" /></Form.Item></Col>
               <Col xs={24} md={6}><Form.Item name="close" label="Fecha às"><Input type="time" /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="slot" label="Intervalo de agenda (min)"><Select options={[10, 15, 20, 30, 45, 60].map((value) => ({ value, label: `${value} min` }))} /></Form.Item></Col>

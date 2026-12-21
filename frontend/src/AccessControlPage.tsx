@@ -57,12 +57,14 @@ export default function AccessControlPage({
   const [loading, setLoading] = useState(true);
   const [inviting, setInviting] = useState(false);
   const [savingMember, setSavingMember] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState<string>();
   const [loadError, setLoadError] = useState('');
   const [inviteProfessionalId, setInviteProfessionalId] = useState<string>();
   const [professionalRequired, setProfessionalRequired] = useState(false);
   const [form] = Form.useForm();
   const inviteRole = Form.useWatch('role', form) ?? 'staff';
   const activeProfessionals = professionals.filter((person) => person.active && !person.archived);
+  const selectedMember = members.find((member) => member.user_id === selectedMemberId);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -253,7 +255,29 @@ export default function AccessControlPage({
         <Card><Text type="secondary">Ainda não há outros usuários vinculados a esta barbearia.</Text></Card>
       ) : (
         <div className="access-members">
-          {members.map((member) => {
+          <Card>
+            <Form.Item label="Selecionar usuário para configurar" style={{ marginBottom: 0 }}>
+              <Select
+                showSearch
+                allowClear
+                aria-label="Selecionar usuário para configurar"
+                placeholder="Selecione um funcionário ou gerente"
+                optionFilterProp="label"
+                value={selectedMember?.user_id}
+                disabled={!!savingMember}
+                onChange={setSelectedMemberId}
+                options={members.map((member) => {
+                  const professional = professionals.find((person) => person.id === member.professional_id);
+                  return {
+                    value: member.user_id,
+                    label: `${professional?.name ?? (member.role === 'owner' ? 'Gerente' : 'Profissional não encontrado')} · ${member.email}`,
+                  };
+                })}
+              />
+            </Form.Item>
+          </Card>
+          {selectedMember && (() => {
+            const member = selectedMember;
             const professional = professionals.find((person) => person.id === member.professional_id);
             return <Card
               key={member.user_id}
@@ -312,7 +336,7 @@ export default function AccessControlPage({
                 </div>
               </>}
             </Card>;
-          })}
+          })()}
         </div>
       )}
     </div>

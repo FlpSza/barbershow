@@ -42,7 +42,9 @@ A gerente cria sua própria conta e a barbearia. Depois, em **Acessos**, informa
 
 Em **Equipe**, a gerente pode arquivar um profissional inativo para ocultá-lo da lista. O histórico e o vínculo de acesso permanecem; arquivar não apaga a conta nem envia outro convite. Para associar a conta a outro profissional ativo, use **Acessos**.
 
-Em **Ajustes → Dados e backups**, a gerente pode iniciar um reset completo para recomeçar a equipe. Após baixar o backup e digitar `APAGAR`, o sistema exclui permanentemente as contas Auth de funcionários e limpa os dados da barbearia e os profissionais; mantém a conta da gerente, a barbearia e suas configurações. A ação requer a migração `20261222010000_reset_barbershop_for_reinvite.sql` e a Edge Function `reset-barbershop` implantada. Se uma exclusão falhar, o sistema informa quantas contas foram removidas e permite tentar novamente antes de limpar os dados.
+Na primeira entrada após esta atualização, a gerente deve aguardar a sincronização: serviços antigos sem identificador recebem um identificador e são salvos na nuvem. Se um funcionário entrar antes dessa correção, o sistema pedirá que a gerente acesse a barbearia primeiro. Em **Acessos**, selecione um usuário pelo nome ou e-mail para editar suas permissões.
+
+**Não use o reset em Ajustes → Dados e backups por enquanto.** O fluxo atual não garante a exclusão consistente das contas Auth e dos vínculos quando há operações simultâneas ou falhas. Ele precisa ser corrigido e validado antes de ser usado para recomeçar a equipe.
 
 Os comandos `npm run dev` e `npm run build` verificam o formato da chave e interrompem a execução se ela não for uma chave pública reconhecida. Se a senha do banco foi colocada em uma variável `VITE_*` e o site foi publicado, troque essa senha no painel Supabase.
 

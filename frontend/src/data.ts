@@ -317,7 +317,10 @@ export function normalizeBarberState(input: Partial<BarberState>): BarberState {
       ...professional,
       id: typeof professional.id === 'string' && professional.id.trim() ? professional.id : uid(),
     })),
-    services: input.services ?? defaults.services,
+    services: (input.services ?? defaults.services).map((service) => ({
+      ...service,
+      id: typeof service.id === 'string' && service.id.trim() ? service.id : uid(),
+    })),
     products: input.products ?? defaults.products,
     clients: (input.clients ?? []).map((item) => ({
       ...item,

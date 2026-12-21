@@ -85,9 +85,14 @@ button, input, textarea { font: inherit; }
 .stat-row { margin-bottom: 18px; }
 .section-card { margin-bottom: 16px; }
 .settings-page, .settings-page .ant-row, .settings-page .ant-col, .settings-page .ant-card { min-width: 0; }
-.settings-logo-actions { max-width: 100%; }
-.settings-logo-actions .ant-space-item { min-width: 0; }
+.settings-logo-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; max-width: 100%; }
+.settings-logo-actions > * { min-width: 0; max-width: 100%; }
 .settings-identity-form .ant-upload-wrapper, .settings-identity-form .ant-upload { max-width: 100%; }
+.settings-page .ant-card-body, .settings-page .ant-form-item-control { min-width: 0; }
+.settings-page .ant-typography, .settings-page .ant-btn { overflow-wrap: anywhere; }
+.settings-page .ant-btn { max-width: 100%; height: auto; min-height: 32px; white-space: normal; }
+.settings-page .ant-space { max-width: 100%; }
+.settings-page .ant-space-item { min-width: 0; }
 .settings-page .ant-checkbox-group { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .team-card { cursor: pointer; transition: border-color .2s, transform .2s; }
 .team-card:hover { border-color: #c9974a; transform: translateY(-2px); }
@@ -157,6 +162,9 @@ button, input, textarea { font: inherit; }
   .topbar .ant-tag { display: none; }
   .mobile-action-label { display: none; }
   .page-content { padding: 18px 12px 32px; }
+  .settings-logo-actions { flex-direction: column; align-items: stretch; }
+  .settings-logo-actions .ant-btn { width: 100%; }
+  .settings-page .ant-card-body { padding: 16px; }
   .agenda-scroll { max-height: calc(100vh - 230px); }
   .agenda-date-nav { justify-content: flex-start; }
   .agenda-date-nav .ant-input[type="date"] { max-width: 150px; }
