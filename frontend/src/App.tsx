@@ -2166,7 +2166,7 @@ function ServicesPage({
   ];
   return <>
     <PageHeading title="Serviços" subtitle="Tabela de preços e durações" action={canEdit ? <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>Novo serviço</Button> : undefined} />
-    <Card><Table rowKey="id" columns={columns} dataSource={state.services} pagination={false} locale={{ emptyText: 'Cadastre o primeiro serviço.' }} /></Card>
+    <Card><Table rowKey="id" columns={columns} dataSource={state.services} pagination={false} scroll={{ x: 800 }} locale={{ emptyText: 'Cadastre o primeiro serviço.' }} /></Card>
   </>;
 }
 
