@@ -37,6 +37,7 @@ import {
   BarChartOutlined,
   CalendarOutlined,
   DollarOutlined,
+  DownloadOutlined,
   EllipsisOutlined,
   FileTextOutlined,
   LockOutlined,
@@ -100,6 +101,23 @@ import barbershopPhoto from './assets/barbershop-background.jpg';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Text } = Typography;
+interface PwaInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface PwaInstallActionProps {
+  installed: boolean;
+  prompt: PwaInstallPromptEvent | null;
+  onPromptConsumed: (installed: boolean) => void;
+  floating?: boolean;
+}
+
+function isInstalledPwa() {
+  const navigatorWithStandalone = navigator as Navigator & { standalone?: boolean };
+  return window.matchMedia('(display-mode: standalone)').matches || navigatorWithStandalone.standalone === true;
+}
+
 const visualThemes: Record<string, { background: string; panel: string; accent: string; light?: boolean }> = {
   tijolo: { background: '#15100e', panel: '#1e1714', accent: '#dca54c' },
   classica: { background: '#1a1410', panel: '#231b15', accent: '#c9974a' },
@@ -260,6 +278,8 @@ function App() {
   const [msg, contextHolder] = message.useMessage();
   const [modal, modalContextHolder] = Modal.useModal();
   const client = supabaseClient;
+  const [pwaInstallPrompt, setPwaInstallPrompt] = useState<PwaInstallPromptEvent | null>(null);
+  const [pwaInstalled, setPwaInstalled] = useState(isInstalledPwa);
   const [state, setState] = useState<BarberState>(() => newBarberState());
   const stateRef = useRef(state);
   const [legacyState, setLegacyState] = useState<BarberState | null>(() => {
@@ -305,6 +325,24 @@ function App() {
   const [checkout, setCheckout] = useState<CheckoutState | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
+
+  useEffect(() => {
+    const handleInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setPwaInstallPrompt(event as PwaInstallPromptEvent);
+    };
+    const handleInstalled = () => {
+      setPwaInstallPrompt(null);
+      setPwaInstalled(true);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
 
   const updateState = useCallback((updater: (current: BarberState) => BarberState) => {
     const next = updater(stateRef.current);
@@ -1125,6 +1163,12 @@ function App() {
           ready={authReady}
           session={session}
           workspaceError={workspaceError}
+          pwaInstalled={pwaInstalled}
+          pwaInstallPrompt={pwaInstallPrompt}
+          onPwaInstallPromptConsumed={(installed) => {
+            setPwaInstallPrompt(null);
+            if (installed) setPwaInstalled(true);
+          }}
           onSignedIn={setSession}
           onSignOut={() => {
             setPasswordFlow(false);
@@ -1184,6 +1228,14 @@ function App() {
               </Space>
               <Space className="topbar-actions">
                 <Text className="user-email" type="secondary">{session?.user.email}</Text>
+                <PwaInstallAction
+                  installed={pwaInstalled}
+                  prompt={pwaInstallPrompt}
+                  onPromptConsumed={(installed) => {
+                    setPwaInstallPrompt(null);
+                    if (installed) setPwaInstalled(true);
+                  }}
+                />
                 <Button size="small" icon={<LockOutlined />} onClick={() => setPasswordModalOpen(true)}>
                   <span className="mobile-action-label">Alterar senha</span>
                 </Button>
@@ -1221,11 +1273,79 @@ function App() {
   );
 }
 
+function PwaInstallAction({ installed, prompt, onPromptConsumed, floating = false }: PwaInstallActionProps) {
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState('');
+
+  if (installed) return null;
+
+  const install = async () => {
+    if (!prompt) {
+      setInstructionsOpen(true);
+      return;
+    }
+
+    setInstalling(true);
+    try {
+      await prompt.prompt();
+      const { outcome } = await prompt.userChoice;
+      onPromptConsumed(outcome === 'accepted');
+      if (outcome === 'dismissed') setInstructionsOpen(true);
+    } catch {
+      onPromptConsumed(false);
+      setInstallError('O navegador não conseguiu iniciar a instalação. Você pode seguir as instruções abaixo.');
+      setInstructionsOpen(true);
+    } finally {
+      setInstalling(false);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        className={floating ? 'pwa-floating-action' : 'pwa-header-action'}
+        type={floating ? 'default' : 'text'}
+        size="small"
+        shape={floating ? 'circle' : undefined}
+        icon={<DownloadOutlined />}
+        aria-label="Instalar Barbershow"
+        title="Instalar Barbershow"
+        loading={installing}
+        onClick={() => void install()}
+      >
+        {!floating && <span className="mobile-action-label">Instalar app</span>}
+      </Button>
+      <Modal
+        title="Instale o Barbershow"
+        open={instructionsOpen}
+        onCancel={() => setInstructionsOpen(false)}
+        footer={<Button type="primary" onClick={() => setInstructionsOpen(false)}>Entendi</Button>}
+      >
+        <Space orientation="vertical" size={4}>
+          {installError && <Alert type="warning" showIcon title={installError} />}
+          <Text strong>iPhone ou iPad</Text>
+          <Typography.Paragraph>
+            Abra esta página no Safari, toque em Compartilhar e escolha Adicionar à Tela de Início.
+          </Typography.Paragraph>
+          <Text strong>Android ou computador</Text>
+          <Typography.Paragraph>
+            Use o menu do navegador e escolha Instalar app ou Adicionar à tela inicial, quando disponível.
+          </Typography.Paragraph>
+        </Space>
+      </Modal>
+    </>
+  );
+}
+
 function AuthScreen({
   client,
   ready,
   session,
   workspaceError,
+  pwaInstalled,
+  pwaInstallPrompt,
+  onPwaInstallPromptConsumed,
   onSignedIn,
   onSignOut,
 }: {
@@ -1233,6 +1353,9 @@ function AuthScreen({
   ready: boolean;
   session: Session | null;
   workspaceError: string;
+  pwaInstalled: boolean;
+  pwaInstallPrompt: PwaInstallPromptEvent | null;
+  onPwaInstallPromptConsumed: (installed: boolean) => void;
   onSignedIn: (session: Session | null) => void;
   onSignOut: () => void;
 }) {
@@ -1351,6 +1474,12 @@ function AuthScreen({
           </Form>
         )}
       </Card>
+      <PwaInstallAction
+        floating
+        installed={pwaInstalled}
+        prompt={pwaInstallPrompt}
+        onPromptConsumed={onPwaInstallPromptConsumed}
+      />
     </div>
   );
 }

@@ -48,6 +48,12 @@ O Vite deriva o `base` do nome do repositório durante o build: no repositório 
 
 No repositório, adicione `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` como **Actions secrets** antes do deploy. Em **Settings → Pages**, selecione **GitHub Actions** como origem. Essas variáveis são compiladas no bundle e, portanto, devem conter apenas valores públicos; as RLS policies são indispensáveis.
 
+## Instalar no iPhone
+
+Depois que a versão atualizada estiver publicada no GitHub Pages, use o botão de instalação na tela de login/cadastro ou no cabeçalho após entrar para ver as instruções. No iPhone, abra `https://flpsza.github.io/barbershow/` no Safari, toque em **Compartilhar → Adicionar à Tela de Início** e confirme em **Adicionar**. O ícone Barbershow aparecerá na tela inicial e abrirá o sistema em modo de app.
+
+O service worker mantém os arquivos estáticos do app disponíveis para carregamento, mas login, agenda e demais dados continuam dependendo de conexão com a internet.
+
 ## Dados, sincronização e limitações
 
 O estado da barbearia é sincronizado como um documento JSON por `shop_id`. Cada gravação usa uma revisão esperada; se outro dispositivo salvar primeiro, o app bloqueia novas gravações e pede que a pessoa faça um backup antes de atualizar ou tentar novamente. Use regularmente **Ajustes → Dados → Baixar backup JSON**. Arquivos locais antigos podem ser restaurados; se o navegador ainda tiver dados da versão anterior, use **Importar cache legado deste navegador** para migrá-los explicitamente (essa ação substitui os dados compartilhados atuais).

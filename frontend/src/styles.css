@@ -90,12 +90,16 @@ button, input, textarea { font: inherit; }
 .booking-card .ant-card-body { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px; }
 .booking-card h2 { margin: 4px 0 !important; font-family: 'Playfair Display', serif; }
 .booking-card .ant-btn { margin-top: 16px; }
-.auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; background: radial-gradient(ellipse at top, #302318 0, #17120f 58%); }
+.auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px 20px 82px; background: radial-gradient(ellipse at top, #302318 0, #17120f 58%); }
 .auth-card { width: min(100%, 460px); min-width: 0; border-color: #9c7139; box-shadow: 0 24px 70px #0008; }
 .auth-card .ant-card-body { display: grid; gap: 18px; padding: 30px; }
 .auth-heading { text-align: center; display: grid; justify-items: center; gap: 8px; margin-bottom: 6px; }
 .auth-heading h2 { margin: 4px 0 0 !important; font-family: 'Playfair Display', serif; }
 .auth-heading .ant-typography-secondary { max-width: 320px; }
+.pwa-header-action.ant-btn { color: #c9ac7e; }
+.pwa-header-action.ant-btn:hover { color: #f0d7a1 !important; background: #c9974a1f !important; }
+.pwa-floating-action.ant-btn { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 30; width: 44px; height: 44px; border: 1px solid #9c7139; border-radius: 50%; background: #221a15; color: #e7c994; box-shadow: 0 5px 18px #0008; }
+.pwa-floating-action.ant-btn:hover { transform: translateY(-2px); border-color: #dca54c !important; background: #302318 !important; color: #f5dfb5 !important; }
 .mobile-menu { display: none; }
 .mobile-scrim { display: none; }
 .member-form { margin-top: 16px; }
