@@ -36,6 +36,7 @@ button, input, textarea { font: inherit; }
 .agenda-date-nav { justify-content: flex-end; }
 .agenda-date-nav .ant-input[type="date"] { width: auto; }
 .agenda-date-nav .agenda-professional-filter { width: 180px; text-align: left; }
+.agenda-professional-dropdown .ant-select-item-option-content { white-space: normal; overflow-wrap: anywhere; }
 .finance-period-filter { width: 290px; max-width: 100%; }
 .finance-period-mobile { display: none; }
 .agenda-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 26px; padding: 0 0 16px; color: #a89884; font-size: 13px; }
@@ -83,6 +84,11 @@ button, input, textarea { font: inherit; }
 .agenda-now::before { position: absolute; top: -6px; left: -5px; width: 10px; height: 10px; border-radius: 50%; background: #d0645a; content: ""; }
 .stat-row { margin-bottom: 18px; }
 .section-card { margin-bottom: 16px; }
+.settings-page, .settings-page .ant-row, .settings-page .ant-col, .settings-page .ant-card { min-width: 0; }
+.settings-logo-actions { max-width: 100%; }
+.settings-logo-actions .ant-space-item { min-width: 0; }
+.settings-identity-form .ant-upload-wrapper, .settings-identity-form .ant-upload { max-width: 100%; }
+.settings-page .ant-checkbox-group { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .team-card { cursor: pointer; transition: border-color .2s, transform .2s; }
 .team-card:hover { border-color: #c9974a; transform: translateY(-2px); }
 .team-card h4 { margin: 0 !important; }
@@ -119,6 +125,10 @@ button, input, textarea { font: inherit; }
 .topbar .ant-tag { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
 .ant-modal { max-width: calc(100vw - 24px); }
 .ant-modal-body { max-height: calc(100dvh - 190px); overflow-y: auto; }
+.ant-modal-body input[type="time"] { width: 100%; }
+.checkout-modal .ant-row { margin-inline: 0 !important; }
+.checkout-modal .choice-list .ant-btn { max-width: 100%; height: auto; white-space: normal; }
+.checkout-modal .sale-line > span { min-width: 0; overflow-wrap: anywhere; }
 .choice-list, .time-choices { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .sale-line { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid #49392b; }
 .checkout-total { text-align: right; padding-top: 14px; margin-top: 12px; border-top: 1px dashed #49392b; }
@@ -151,6 +161,7 @@ button, input, textarea { font: inherit; }
   .agenda-date-nav { justify-content: flex-start; }
   .agenda-date-nav .ant-input[type="date"] { max-width: 150px; }
   .agenda-date-nav .agenda-professional-filter { width: 100%; }
+  .agenda-date-nav .ant-space-item:has(.agenda-professional-filter) { flex: 1 1 100%; min-width: 0; max-width: 100%; }
 }
 
 @media (max-width: 480px) {

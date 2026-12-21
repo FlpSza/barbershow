@@ -36,6 +36,7 @@ export interface Professional {
   comS: number;
   comP: number;
   active: boolean;
+  archived?: boolean;
 }
 
 export interface Service {

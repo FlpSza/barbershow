@@ -23,7 +23,7 @@ Scripts disponíveis:
 ## Configuração do Supabase
 
 1. Crie um projeto no [Supabase](https://supabase.com/).
-2. No SQL Editor, execute em ordem [`20261219170000_initial_schema.sql`](../api/supabase/migrations/20261219170000_initial_schema.sql), [`20261219203000_staff_scope_and_business_features.sql`](../api/supabase/migrations/20261219203000_staff_scope_and_business_features.sql) e [`20261219214000_access_control_and_invites.sql`](../api/supabase/migrations/20261219214000_access_control_and_invites.sql). Se as duas primeiras já foram executadas, execute apenas a terceira.
+2. No SQL Editor, execute as migrações em ordem: [`20261219170000_initial_schema.sql`](../api/supabase/migrations/20261219170000_initial_schema.sql), [`20261219203000_staff_scope_and_business_features.sql`](../api/supabase/migrations/20261219203000_staff_scope_and_business_features.sql), [`20261219214000_access_control_and_invites.sql`](../api/supabase/migrations/20261219214000_access_control_and_invites.sql), [`20261221010000_invite_co_managers.sql`](../api/supabase/migrations/20261221010000_invite_co_managers.sql) e [`20261222010000_reset_barbershop_for_reinvite.sql`](../api/supabase/migrations/20261222010000_reset_barbershop_for_reinvite.sql). Se já executou as quatro primeiras, execute apenas a quinta.
 3. Copie a Project URL e a chave **publicável** (ou `anon`) em **Project Settings → API**.
 4. Defina em `.env.local`:
 
@@ -39,6 +39,10 @@ Scripts disponíveis:
 `VITE_SUPABASE_ANON_KEY` deve ser a chave pública **anon** legada ou a chave **publishable** do projeto, copiada de **Project Settings → API**. Não é a senha do banco de dados. **Nunca** use a senha do banco, `service_role` ou outra chave secreta em variáveis `VITE_*`, no bundle, em Actions ou no repositório. Esses valores são incluídos no JavaScript entregue ao navegador. A autorização aos dados continua sendo aplicada pelas funções SQL.
 
 A gerente cria sua própria conta e a barbearia. Depois, em **Acessos**, informa o e-mail do funcionário e associa um profissional. O funcionário recebe um link seguro para definir a própria senha. Contas já existentes podem ser vinculadas e usam sua senha atual (ou a recuperação de senha). O funcionário pode alterar a senha pelo cabeçalho ou usar **Esqueci minha senha** na tela de entrada.
+
+Em **Equipe**, a gerente pode arquivar um profissional inativo para ocultá-lo da lista. O histórico e o vínculo de acesso permanecem; arquivar não apaga a conta nem envia outro convite. Para associar a conta a outro profissional ativo, use **Acessos**.
+
+Em **Ajustes → Dados e backups**, a gerente pode iniciar um reset completo para recomeçar a equipe. Após baixar o backup e digitar `APAGAR`, o sistema exclui permanentemente as contas Auth de funcionários e limpa os dados da barbearia e os profissionais; mantém a conta da gerente, a barbearia e suas configurações. A ação requer a migração `20261222010000_reset_barbershop_for_reinvite.sql` e a Edge Function `reset-barbershop` implantada. Se uma exclusão falhar, o sistema informa quantas contas foram removidas e permite tentar novamente antes de limpar os dados.
 
 Os comandos `npm run dev` e `npm run build` verificam o formato da chave e interrompem a execução se ela não for uma chave pública reconhecida. Se a senha do banco foi colocada em uma variável `VITE_*` e o site foi publicado, troque essa senha no painel Supabase.
 

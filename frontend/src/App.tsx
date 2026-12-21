@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AutoComplete,
   Avatar,
   Button,
   Card,
@@ -157,7 +158,7 @@ const supabaseClient: SupabaseClient | null = configured ? createClient(supabase
 
 type PageKey = 'agenda' | 'caixa' | 'clientes' | 'servicos' | 'equipe' | 'assinaturas' | 'estoque' | 'fin' | 'self' | 'acessos' | 'ajustes';
 type ClientCategoryFilter = 'all' | 'normal' | 'vip' | 'subscriber' | 'debt' | 'new';
-type FieldKind = 'text' | 'textarea' | 'number' | 'select' | 'date' | 'time' | 'checkbox' | 'color' | 'multi';
+type FieldKind = 'text' | 'textarea' | 'number' | 'select' | 'date' | 'time' | 'checkbox' | 'color' | 'multi' | 'client' | 'hidden';
 interface FieldOption {
   label: string;
   value: string | number;
@@ -171,12 +172,14 @@ interface EditorField {
   min?: number;
   max?: number;
   options?: FieldOption[];
+  clients?: Client[];
+  help?: string;
 }
 interface EditorState {
   title: string;
   fields: EditorField[];
   values: Record<string, unknown>;
-  onSave: (values: Record<string, unknown>) => void;
+  onSave: (values: Record<string, unknown>) => void | false;
 }
 interface CheckoutState {
   appointment?: Appointment;
@@ -315,6 +318,7 @@ function App() {
   const flushCloudStateRef = useRef<() => Promise<void>>(async () => undefined);
   const loadedUser = useRef('');
   const [syncStatus, setSyncStatus] = useState('');
+  const [syncError, setSyncError] = useState('');
   const [page, setPage] = useState<PageKey>('agenda');
   const [selectedDate, setSelectedDate] = useState(today());
   const [financeStartDate, setFinanceStartDate] = useState(() => dateFromOffset(-29));
@@ -380,6 +384,7 @@ function App() {
         });
         if (error) throw error;
         revisionRef.current = Number(data);
+        setSyncError('');
         setSyncStatus(`Sincronizado · ${session?.user.email ?? ''}`);
         if (activeRole === 'staff') {
           const { data: aggregateRows, error: aggregateError } = await client.rpc('get_barbershop_state', {
@@ -401,8 +406,13 @@ function App() {
           }
         }
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = error instanceof Error
+          ? error.message
+          : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+            ? error.message
+            : String(error);
         saveBlocked.current = true;
+        setSyncError(detail);
         setSyncStatus(detail.includes('state_conflict') ? 'Conflito de sincronização' : 'Falha ao sincronizar');
         msg.error(
           detail.includes('state_conflict')
@@ -513,6 +523,7 @@ function App() {
         loadedUser.current = '';
         savePending.current = false;
         saveBlocked.current = false;
+        setSyncError('');
         setShopId('');
         setActiveRole('');
         setStaffPermissions(normalizeStaffPermissions(defaultStaffPermissions));
@@ -532,6 +543,7 @@ function App() {
         setShopId('');
         setWorkspaceError('');
         setSyncStatus('');
+        setSyncError('');
       } else {
         window.setTimeout(() => void openWorkspace(activeSession), 0);
       }
@@ -550,7 +562,7 @@ function App() {
 
   const authenticated = !!session && !!shopId;
   const pros = state.pros;
-  const activePros = pros.filter((person) => person.active);
+  const activePros = pros.filter((person) => person.active && !person.archived);
   const canViewPage = (key: PageKey) => {
     if (key === 'acessos' || key === 'ajustes') return activeRole === 'owner';
     const module = pageModules[key];
@@ -566,7 +578,7 @@ function App() {
     title: string,
     fields: EditorField[],
     values: object,
-    onSave: (formValues: Record<string, unknown>) => void,
+    onSave: (formValues: Record<string, unknown>) => void | false,
   ) => setEditor({ title, fields, values: values as Record<string, unknown>, onSave });
 
   const saveClient = (current?: Client) =>
@@ -747,7 +759,11 @@ function App() {
       ?? stateRef.current.clients.find((item) => item.name.toLowerCase() === draft.clientName.toLowerCase());
     const initialCategories = draft.clientCategories ?? clientCategoriesFor(initialClient);
     const appointmentFields: EditorField[] = [
-      { name: 'clientName', label: 'Cliente', required: true },
+      { name: 'clientId', label: 'Cliente selecionado', type: 'hidden' },
+      {
+        name: 'clientName', label: 'Cliente', type: 'client', required: true, clients: state.clients,
+        help: canEdit('clients') ? 'Selecione um cliente ou digite um nome para cadastrá-lo.' : 'Para cadastrar clientes, peça à gerente permissão de edição de Clientes.',
+      },
       { name: 'phone', label: 'WhatsApp' },
       { name: 'proId', label: 'Profissional', type: 'select', required: true, options: activePros.map((p) => ({ value: p.id, label: p.name })) },
       { name: 'date', label: 'Data', type: 'date', required: true },
@@ -777,22 +793,33 @@ function App() {
       services: draft.services,
       categories: initialCategories,
     }, (values) => {
+      if (saveBlocked.current) {
+        msg.error('A sincronização está bloqueada. Resolva o erro de sincronização antes de agendar.');
+        return false;
+      }
       const selectedServices = values.services as string[];
       const selectedCategories = Array.isArray(values.categories)
         ? values.categories as ClientCategory[]
         : initialCategories;
       const categoriesChanged = selectedCategories.length !== initialCategories.length
         || selectedCategories.some((category) => !initialCategories.includes(category));
-      const existingClient = stateRef.current.clients.find((item) => item.name.toLowerCase() === String(values.clientName).trim().toLowerCase());
+      const clientName = String(values.clientName).trim();
+      const matchingClients = stateRef.current.clients.filter((item) => item.name.toLowerCase() === clientName.toLowerCase());
+      const existingClient = stateRef.current.clients.find((item) => item.id === values.clientId && item.name === clientName)
+        ?? (matchingClients.length === 1 ? matchingClients[0] : undefined);
+      if (!existingClient && matchingClients.length > 1) {
+        msg.error('Há clientes com o mesmo nome. Selecione o cliente desejado na lista.');
+        return false;
+      }
       const serviceDuration = selectedServices.reduce(
         (sum, id) => sum + (stateRef.current.services.find((item) => item.id === id)?.dur ?? 0),
         0,
       );
       const saved: Appointment = {
         ...draft,
-        clientName: String(values.clientName).trim(),
+        clientName,
         phone: String(values.phone ?? ''),
-        clientId: existingClient?.id ?? (canViewModule(activeRole, staffPermissions, 'clients') ? null : draft.clientId),
+        clientId: existingClient?.id ?? (!canViewModule(activeRole, staffPermissions, 'clients') && clientName === draft.clientName ? draft.clientId : null),
         proId: String(values.proId),
         date: String(values.date),
         start: minutes(String(values.time)),
@@ -804,7 +831,7 @@ function App() {
         notes: String(values.notes ?? ''),
       };
       const persistAppointment = () => {
-        const customer = stateRef.current.clients.find((item) => item.name.toLowerCase() === saved.clientName.toLowerCase());
+        const customer = existingClient;
         const newClient: Client | null = customer || !canEdit('clients') ? null : {
           id: uid(), name: saved.clientName, phone: saved.phone, birth: '', notes: '', points: 0, created: today(), categories: selectedCategories,
         };
@@ -825,7 +852,7 @@ function App() {
             : [...db.appts, saved],
         }));
         setSelectedDate(saved.date);
-        msg.success('Agendamento salvo.');
+        msg.info('Agendamento registrado. Aguarde a sincronização.');
       };
       const hasConflict = !['cancelado', 'faltou'].includes(saved.status) && stateRef.current.appts.some((other) =>
         other.id !== saved.id &&
@@ -859,6 +886,49 @@ function App() {
       cancelText: 'Cancelar',
       onOk: action,
     });
+  };
+
+  const resetBarbershop = async () => {
+    if (!client || !session || !shopId) {
+      msg.error('Não foi possível identificar a barbearia e a sessão atual.');
+      return false;
+    }
+
+    const { data, error } = await client.functions.invoke('reset-barbershop', {
+      body: { shopId },
+    });
+    if (error) {
+      let detail = error.message;
+      let deletedAccounts = 0;
+      if ('context' in error && error.context instanceof Response) {
+        try {
+          const response: unknown = await error.context.json();
+          if (response && typeof response === 'object') {
+            if ('error' in response && typeof response.error === 'string') detail = response.error;
+            if ('deletedAccounts' in response && typeof response.deletedAccounts === 'number') deletedAccounts = response.deletedAccounts;
+          }
+        } catch {
+          // Keep the original Functions error when the response has no JSON body.
+        }
+      }
+
+      const errorMessage = detail === 'staff_account_deletion_failed'
+        ? `${deletedAccounts} conta(s) foram excluídas, mas não foi possível concluir. Os dados ainda não foram zerados; tente novamente.`
+        : detail === 'barbershop_reset_failed'
+          ? 'As contas da equipe foram excluídas, mas os dados não foram zerados. Tente novamente para concluir o reset.'
+          : `Não foi possível concluir o reset: ${detail}`;
+      msg.error(errorMessage);
+      return false;
+    }
+    if (data?.success !== true) {
+      msg.error('O servidor não confirmou a conclusão do reset.');
+      return false;
+    }
+
+    loadedUser.current = '';
+    await openWorkspace(session);
+    msg.success(`Reset concluído. ${Number(data.deletedAccounts ?? 0)} conta(s) de funcionário excluída(s); a gerente e as configurações foram mantidas.`);
+    return true;
   };
 
   const showCheckout = (appointment?: Appointment) => setCheckout({ appointment });
@@ -1105,7 +1175,16 @@ function App() {
       case 'servicos':
         return <ServicesPage state={state} canEdit={canEdit('services')} onCreate={() => saveService()} onEdit={saveService} onDelete={(item) => removeWithConfirm('Excluir serviço?', item.name, () => updateState((db) => ({ ...db, services: db.services.filter((entry) => entry.id !== item.id) })))} />;
       case 'equipe':
-        return <TeamPage state={state} canManage={activeRole === 'owner'} onCreate={() => saveProfessional()} onEdit={saveProfessional} />;
+        return <TeamPage state={state} canManage={activeRole === 'owner'} onCreate={() => saveProfessional()} onEdit={saveProfessional} onArchive={(person) => modal.confirm({
+          title: 'Arquivar profissional?',
+          content: `${person.name} será ocultado da equipe. O histórico e o vínculo de acesso serão preservados; arquivar não envia outro convite.`,
+          okText: 'Arquivar',
+          cancelText: 'Cancelar',
+          onOk: () => updateState((db) => ({
+            ...db,
+            pros: db.pros.map((item) => item.id === person.id && !item.active ? { ...item, archived: true } : item),
+          })),
+        })} />;
       case 'assinaturas':
         return <SubscriptionsPage state={state} canManage={activeRole === 'owner'} onCreatePlan={() => savePlan()} onEditPlan={savePlan} onDeletePlan={(plan) => removeWithConfirm('Desativar plano?', plan.name, () => updateState((db) => ({ ...db, plans: db.plans.map((item) => item.id === plan.id ? { ...item, active: false } : item) })))} onCancelSubscription={(subscription) => modal.confirm({ title: 'Cancelar assinatura?', content: 'O cliente perde imediatamente os créditos ainda não usados. A cobrança já registrada não é estornada.', okText: 'Cancelar assinatura', okButtonProps: { danger: true }, cancelText: 'Manter', onOk: () => updateState((db) => ({ ...db, subscriptions: db.subscriptions.map((item) => item.id === subscription.id ? { ...item, status: 'cancelled', cancelledAt: today() } : item) })) })} onSubscribe={createSubscription} />;
       case 'estoque':
@@ -1116,10 +1195,45 @@ function App() {
         return <SelfBookingPage state={state} onBook={() => setBookingOpen(true)} canBook={canEdit('self')} />;
       case 'acessos':
         return activeRole === 'owner' && client
-          ? <AccessControlPage client={client} shopId={shopId} professionals={activePros} />
+          ? <AccessControlPage client={client} shopId={shopId} professionals={pros} />
           : <Alert type="warning" showIcon title="Apenas a gerente pode administrar os acessos." />;
       case 'ajustes':
-        return <SettingsPage state={state} role={activeRole} syncStatus={syncStatus} legacyAvailable={!!legacyState && activeRole === 'owner'} onConfig={updateConfig} onExport={exportBackup} onImport={importBackup} onImportLegacy={() => modal.confirm({ title: 'Importar dados locais anteriores?', content: 'Isso substituirá os dados compartilhados desta barbearia. Baixe um backup primeiro e confirme que os dados locais pertencem a este espaço.', okText: 'Importar cache', cancelText: 'Cancelar', onOk: () => { if (!legacyState) return; updateState(() => ({ ...legacyState, meta: { demo: false } })); setLegacyState(null); localStorage.removeItem('ar_barbearia_legacy_migration'); msg.success('Dados locais importados.'); } })} onReset={() => removeWithConfirm('Apagar os dados da barbearia?', 'Clientes, vendas, agenda, catálogo, estoque, assinaturas e despesas serão apagados. Os profissionais serão mantidos para preservar os vínculos das contas da equipe.', () => updateState((db) => ({ meta: { demo: false }, config: db.config, pros: db.pros, services: [], products: [], clients: [], sales: [], expenses: [], appts: [], plans: [], subscriptions: [], debts: [] })))} onRetry={() => { saveBlocked.current = false; savePending.current = true; void flushCloudState(); }} onReload={() => modal.confirm({ title: 'Descartar e carregar dados atualizados?', content: 'Baixe um backup das alterações locais antes de continuar.', okText: 'Atualizar dados', cancelText: 'Cancelar', onOk: () => window.location.reload() })} onExportBackup={exportBackup} />;
+        return <SettingsPage
+          state={state}
+          role={activeRole}
+          syncStatus={syncStatus}
+          legacyAvailable={!!legacyState && activeRole === 'owner'}
+          onConfig={updateConfig}
+          onExport={exportBackup}
+          onImport={importBackup}
+          onImportLegacy={() => modal.confirm({
+            title: 'Importar dados locais anteriores?',
+            content: 'Isso substituirá os dados compartilhados atuais. Baixe um backup primeiro e confirme que os dados locais pertencem a esta barbearia.',
+            okText: 'Importar cache',
+            cancelText: 'Cancelar',
+            onOk: () => {
+              if (!legacyState) return;
+              updateState(() => ({ ...legacyState, meta: { demo: false } }));
+              setLegacyState(null);
+              localStorage.removeItem('ar_barbearia_legacy_migration');
+              msg.success('Dados locais importados.');
+            },
+          })}
+          onReset={resetBarbershop}
+          onRetry={() => {
+            saveBlocked.current = false;
+            savePending.current = true;
+            void flushCloudState();
+          }}
+          onReload={() => modal.confirm({
+            title: 'Descartar e carregar dados atualizados?',
+            content: 'Baixe um backup das alterações locais antes de continuar.',
+            okText: 'Atualizar dados',
+            cancelText: 'Cancelar',
+            onOk: () => window.location.reload(),
+          })}
+          onExportBackup={exportBackup}
+        />;
     }
   })();
 
@@ -1244,16 +1358,19 @@ function App() {
                 </Button>
               </Space>
             </Header>
-            <Content className="page-content">{content}</Content>
+            <Content className="page-content">
+              {syncError && <Alert type="error" showIcon className="section-card" title="Falha ao sincronizar alterações" description={`As alterações não foram salvas na nuvem: ${syncError}. Não recarregue nem feche esta tela antes de verificar a recuperação dos dados.`} />}
+              {content}
+            </Content>
           </Layout>
           {mobileNav && <div className="mobile-scrim" onClick={() => setMobileNav(false)} />}
           {editor && (
             <EditorModal
               editor={editor}
               onClose={() => setEditor(null)}
+              onInvalid={() => msg.error('Confira os campos obrigatórios destacados.')}
               onSave={(values) => {
-                editor.onSave(values);
-                setEditor(null);
+                if (editor.onSave(values) !== false) setEditor(null);
               }}
             />
           )}
@@ -1605,10 +1722,12 @@ function PasswordChangeModal({ client, onClose }: { client: SupabaseClient; onCl
 function EditorModal({
   editor,
   onClose,
+  onInvalid,
   onSave,
 }: {
   editor: EditorState;
   onClose: () => void;
+  onInvalid: () => void;
   onSave: (values: Record<string, unknown>) => void;
 }) {
   const [form] = Form.useForm();
@@ -1617,7 +1736,10 @@ function EditorModal({
   }, [editor, form]);
   return (
     <Modal title={editor.title} open onCancel={onClose} onOk={() => form.submit()} okText="Salvar" cancelText="Cancelar" destroyOnHidden>
-      <Form form={form} layout="vertical" onFinish={onSave}>
+      <Form form={form} layout="vertical" onFinish={onSave} onFinishFailed={({ errorFields }) => {
+        if (errorFields[0]) form.scrollToField(errorFields[0].name, { focus: true });
+        onInvalid();
+      }}>
         {editor.fields.map((field) => {
           const kind = field.type ?? 'text';
           const rules = field.required ? [{ required: true, message: `${field.label} é obrigatório.` }] : [];
@@ -1625,6 +1747,25 @@ function EditorModal({
           if (kind === 'number') control = <InputNumber min={field.min} max={field.max} precision={field.name === 'cycleMonths' ? 0 : undefined} style={{ width: '100%' }} />;
           else if (kind === 'select') control = <Select options={field.options} disabled={field.disabled} />;
           else if (kind === 'multi') control = <Select mode="multiple" options={field.options} />;
+          else if (kind === 'client') control = (
+            <AutoComplete
+              placeholder="Digite ou selecione um cliente"
+              options={(field.clients ?? []).map((customer) => ({
+                value: customer.id,
+                label: customer.phone ? `${customer.name} · ${customer.phone}` : customer.name,
+              }))}
+              filterOption={(input, option) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+              onChange={(value) => {
+                const selected = field.clients?.find((customer) => customer.id === form.getFieldValue('clientId'));
+                if (selected && selected.name !== value) form.setFieldValue('clientId', null);
+              }}
+              onSelect={(id) => {
+                const customer = field.clients?.find((item) => item.id === id);
+                if (customer) form.setFieldsValue({ clientName: customer.name, clientId: customer.id, phone: customer.phone, categories: clientCategoriesFor(customer) });
+              }}
+            />
+          );
+          else if (kind === 'hidden') control = <Input type="hidden" />;
           else if (kind === 'textarea') control = <Input.TextArea rows={3} />;
           else if (kind === 'checkbox') control = <Switch />;
           else if (kind === 'date') control = <Input type="date" />;
@@ -1632,8 +1773,9 @@ function EditorModal({
           else if (kind === 'color') control = <Input type="color" />;
           else control = <Input />;
           return (
-            <Form.Item key={field.name} name={field.name} label={field.label} rules={[
+            <Form.Item key={field.name} name={field.name} label={field.label} hidden={kind === 'hidden'} extra={field.help} rules={[
               ...rules,
+              ...(kind === 'client' ? [{ whitespace: true, message: 'Informe o nome do cliente.' }] : []),
               ...(field.name === 'cycleMonths'
                 ? [{ type: 'number' as const, min: 1, max: 12, message: 'O ciclo precisa ser um número inteiro entre 1 e 12.' }]
                 : []),
@@ -1749,6 +1891,9 @@ function AgendaPage({
               <Select
                 aria-label="Filtrar por barbeiro"
                 className="agenda-professional-filter"
+                popupMatchSelectWidth={false}
+                classNames={{ popup: { root: 'agenda-professional-dropdown' } }}
+                styles={{ popup: { root: { maxWidth: 'calc(100vw - 24px)' } } }}
                 value={selectedProfessionalId}
                 onChange={setProfessionalFilter}
                 options={[
@@ -2170,11 +2315,11 @@ function ServicesPage({
   </>;
 }
 
-function TeamPage({ state, canManage, onCreate, onEdit }: { state: BarberState; canManage: boolean; onCreate: () => void; onEdit: (person: Professional) => void }) {
+function TeamPage({ state, canManage, onCreate, onEdit, onArchive }: { state: BarberState; canManage: boolean; onCreate: () => void; onEdit: (person: Professional) => void; onArchive: (person: Professional) => void }) {
   return <>
     <PageHeading title="Equipe" subtitle="Profissionais, comissões e resultados" action={canManage ? <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>Profissional</Button> : undefined} />
     <Row gutter={[16, 16]}>
-      {state.pros.map((person) => {
+      {state.pros.filter((person) => !person.archived).map((person) => {
         const sales = state.sales.filter((sale) => sale.proId === person.id);
         const revenue = sales.reduce((sum, sale) => sum + sale.total, 0);
         const commission = sales.reduce((sum, sale) => sum + sale.items.reduce((subtotal, item) => subtotal + item.c, 0), 0);
@@ -2187,6 +2332,7 @@ function TeamPage({ state, canManage, onCreate, onEdit }: { state: BarberState; 
               <Descriptions.Item label="Faturamento">{money(revenue)}</Descriptions.Item>
               <Descriptions.Item label="Comissão a pagar">{money(commission)}</Descriptions.Item>
             </Descriptions>
+            {canManage && !person.active && <Button danger onClick={(event) => { event.stopPropagation(); onArchive(person); }}>Arquivar profissional</Button>}
           </Card>
         </Col>;
       })}
@@ -2583,16 +2729,30 @@ function SettingsPage({
   onExport: () => void;
   onImport: (file: File) => Promise<boolean>;
   onImportLegacy: () => void;
-  onReset: () => void;
+  onReset: () => Promise<boolean>;
   onRetry: () => void;
   onReload: () => void;
   onExportBackup: () => void;
 }) {
   const [form] = Form.useForm();
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetPhrase, setResetPhrase] = useState('');
+  const [resetting, setResetting] = useState(false);
   useEffect(() => form.setFieldsValue({ ...state.config, closed: state.config.closed }), [form, state.config]);
   const saveConfig = (values: Record<string, unknown>) => {
     const closed = values.closed as number[] | undefined;
     onConfig({ ...values, closed: closed ?? [] });
+  };
+  const confirmReset = async () => {
+    setResetting(true);
+    try {
+      if (await onReset()) {
+        setResetConfirmOpen(false);
+        setResetPhrase('');
+      }
+    } finally {
+      setResetting(false);
+    }
   };
   const uploadLogo = async (file: File) => {
     const image = new Image();
@@ -2617,22 +2777,51 @@ function SettingsPage({
   };
   const roleOwner = role === 'owner';
   return <>
+    <Modal
+      title="Apagar os dados e reiniciar a equipe?"
+      open={resetConfirmOpen}
+      onCancel={() => {
+        if (resetting) return;
+        setResetConfirmOpen(false);
+        setResetPhrase('');
+      }}
+      onOk={() => void confirmReset()}
+      okText="Apagar e reiniciar"
+      okButtonProps={{ danger: true, disabled: resetPhrase !== 'APAGAR', loading: resetting }}
+      cancelText="Cancelar"
+      closable={!resetting}
+      maskClosable={!resetting}
+    >
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+        <Alert
+          type="error"
+          showIcon
+          message="Esta ação é permanente."
+          description="Serão excluídos os logins de todos os funcionários, seus vínculos, todos os profissionais, clientes, vendas, agenda, serviços, estoque, assinaturas, fiados e despesas. A conta da gerente, a barbearia e suas configurações serão mantidas. Baixe um backup antes de continuar."
+        />
+        <Button icon={<FileTextOutlined />} onClick={onExport}>Baixar backup JSON</Button>
+        <Form.Item label="Digite APAGAR para confirmar" style={{ marginBottom: 0 }}>
+          <Input value={resetPhrase} onChange={(event) => setResetPhrase(event.target.value)} autoComplete="off" />
+        </Form.Item>
+      </Space>
+    </Modal>
     <PageHeading title="Ajustes" subtitle="Identidade, funcionamento, equipe e backups" />
+    <div className="settings-page">
     <Row gutter={[16, 16]} align="top">
       <Col xs={24} xl={12}><Card title="Sincronização">
         <Space direction="vertical"><Text>{syncStatus || 'Sincronizado'}</Text><Text type="secondary">A nuvem usa revisão otimista: uma edição concorrente é bloqueada para evitar sobrescrita.</Text>{syncStatus.includes('Conflito') ? <Space wrap><Button onClick={onExportBackup}>Baixar backup local</Button><Button onClick={onReload}>Atualizar dados</Button></Space> : <Button onClick={onRetry}>Tentar sincronizar novamente</Button>}</Space>
       </Card></Col>
       <Col span={24}>
-        <Card title="Identidade e funcionamento">
+        <Card title="Identidade e funcionamento" className="settings-identity-card">
           {!roleOwner && <Alert type="info" showIcon title="Estes ajustes são gerenciados pela gerente da barbearia." style={{ marginBottom: 16 }} />}
-          <Form form={form} layout="vertical" disabled={!roleOwner} onFinish={saveConfig} onValuesChange={(changed) => {
+          <Form className="settings-identity-form" form={form} layout="vertical" disabled={!roleOwner} onFinish={saveConfig} onValuesChange={(changed) => {
             if ('theme' in changed) form.setFieldValue('accent', '');
           }}>
             <Row gutter={16}>
               <Col xs={24} md={12}><Form.Item name="name" label="Nome da barbearia" rules={[{ required: true }]}><Input maxLength={120} /></Form.Item></Col>
               <Col xs={24} md={12}><Form.Item name="tagline" label="Slogan"><Input /></Form.Item></Col>
-              <Col xs={12} md={6}><Form.Item name="emoji" label="Emoji"><Input maxLength={4} /></Form.Item></Col>
-              <Col xs={12} md={6}><Form.Item name="logo" label="Logo (imagem redimensionada)"><Space><Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void uploadLogo(file); return false; }}><Button>Escolher logo</Button></Upload>{state.config.logo && <Button onClick={() => { form.setFieldValue('logo', ''); form.submit(); }}>Remover</Button>}</Space></Form.Item></Col>
+              <Col xs={24} md={6}><Form.Item name="emoji" label="Emoji"><Input maxLength={4} /></Form.Item></Col>
+              <Col xs={24} md={6}><Form.Item name="logo" label="Logo (imagem redimensionada)"><Space wrap className="settings-logo-actions"><Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void uploadLogo(file); return false; }}><Button>Escolher logo</Button></Upload>{state.config.logo && <Button onClick={() => { form.setFieldValue('logo', ''); form.submit(); }}>Remover</Button>}</Space></Form.Item></Col>
               <Col xs={24} md={6}><Form.Item name="open" label="Abre às"><Input type="time" /></Form.Item></Col>
               <Col xs={24} md={6}><Form.Item name="close" label="Fecha às"><Input type="time" /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="slot" label="Intervalo de agenda (min)"><Select options={[10, 15, 20, 30, 45, 60].map((value) => ({ value, label: `${value} min` }))} /></Form.Item></Col>
@@ -2668,10 +2857,11 @@ function SettingsPage({
           <Button icon={<FileTextOutlined />} onClick={onExport}>Baixar backup JSON</Button>
           {roleOwner && <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void onImport(file); return false; }}><Button>Restaurar backup</Button></Upload>}
           {roleOwner && legacyAvailable && <Button onClick={onImportLegacy}>Importar cache legado deste navegador</Button>}
-          {roleOwner && <Button danger onClick={onReset}>Limpar dados</Button>}
+          {roleOwner && <Button danger onClick={() => setResetConfirmOpen(true)}>Apagar dados e reiniciar equipe</Button>}
         </Space>
       </Card></Col>
     </Row>
+    </div>
   </>;
 }
 
@@ -2747,6 +2937,7 @@ function CheckoutModal({
   return (
     <Modal
       title="Comanda"
+      className="checkout-modal"
       open
       onCancel={onClose}
       onOk={finish}

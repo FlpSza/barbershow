@@ -62,6 +62,7 @@ export default function AccessControlPage({
   const [professionalRequired, setProfessionalRequired] = useState(false);
   const [form] = Form.useForm();
   const inviteRole = Form.useWatch('role', form) ?? 'staff';
+  const activeProfessionals = professionals.filter((person) => person.active && !person.archived);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -226,11 +227,11 @@ export default function AccessControlPage({
                 <Select
                   aria-label="Profissional vinculado ao convite"
                   value={inviteProfessionalId}
-                  placeholder={professionals.length ? 'Selecione um profissional' : 'Cadastre um profissional ativo primeiro'}
+                  placeholder={activeProfessionals.length ? 'Selecione um profissional' : 'Cadastre um profissional ativo primeiro'}
                   showSearch
                   optionFilterProp="label"
-                  disabled={!professionals.length}
-                  options={professionals.map((person) => ({ value: person.id, label: person.name }))}
+                  disabled={!activeProfessionals.length}
+                  options={activeProfessionals.map((person) => ({ value: person.id, label: person.name }))}
                   onChange={(value: string) => {
                     setInviteProfessionalId(value);
                     setProfessionalRequired(false);
@@ -256,7 +257,7 @@ export default function AccessControlPage({
             const professional = professionals.find((person) => person.id === member.professional_id);
             return <Card
               key={member.user_id}
-              title={<Space direction="vertical" size={0}><Text strong>{member.email}</Text><Text type="secondary">{member.role === 'owner' ? 'Gerente · acesso completo' : professional?.name ?? 'Profissional não encontrado'}</Text></Space>}
+              title={<Space direction="vertical" size={0}><Text strong>{member.email}</Text><Text type="secondary">{member.role === 'owner' ? 'Gerente · acesso completo' : professional ? `${professional.name}${professional.archived ? ' · arquivado' : !professional.active ? ' · inativo' : ''}` : 'Profissional não encontrado'}</Text></Space>}
               extra={savingMember === member.user_id ? <Spin size="small" /> : null}
             >
               {member.role === 'owner' ? (
@@ -265,7 +266,10 @@ export default function AccessControlPage({
                 <Form.Item label="Profissional vinculado">
                   <Select
                     value={member.professional_id ?? undefined}
-                    options={professionals.map((person) => ({ value: person.id, label: person.name }))}
+                    options={[
+                      ...(professional && !professional.active ? [{ value: professional.id, label: `${professional.name}${professional.archived ? ' · arquivado' : ' · inativo'}` }] : []),
+                      ...activeProfessionals.map((person) => ({ value: person.id, label: person.name })),
+                    ]}
                     disabled={savingMember === member.user_id}
                     onChange={(value) => void changeProfessional(member, value)}
                   />

@@ -10,8 +10,9 @@ No SQL Editor do projeto, execute as migrações nesta ordem:
 2. [`20261219203000_staff_scope_and_business_features.sql`](./supabase/migrations/20261219203000_staff_scope_and_business_features.sql)
 3. [`20261219214000_access_control_and_invites.sql`](./supabase/migrations/20261219214000_access_control_and_invites.sql)
 4. [`20261221010000_invite_co_managers.sql`](./supabase/migrations/20261221010000_invite_co_managers.sql)
+5. [`20261222010000_reset_barbershop_for_reinvite.sql`](./supabase/migrations/20261222010000_reset_barbershop_for_reinvite.sql)
 
-Se as três primeiras já foram executadas, execute somente a quarta. Ela é uma migração nova, criada sem modificar os arquivos já aplicados. Execute-a uma única vez.
+Se as quatro primeiras já foram executadas, execute somente a quinta. Ela é uma migração nova, criada sem modificar os arquivos já aplicados. Execute-a uma única vez.
 
 A terceira migração configura permissões por funcionário, leitura financeira agregada e validações de gravação no PostgreSQL. A quarta permite listar outros gerentes em **Acessos**. Funcionários recebem apenas informações do profissional vinculado; os módulos visíveis e editáveis podem ser configurados na tela **Acessos**.
 
@@ -37,6 +38,14 @@ No Supabase, configure:
 - **Authentication → Email Templates → Invite user**: mantenha o link de confirmação/invite do Supabase (por exemplo `{{ .ConfirmationURL }}`). A função define o redirecionamento para a tela de criação de senha.
 
 A gerente entra no frontend, abre **Acessos** e escolhe **Funcionário** ou **Gerente**. Funcionários precisam ser associados a um profissional ativo; gerentes recebem acesso completo e não precisam desse vínculo. Cada conta fica vinculada a uma única barbearia. O usuário pode sair e entrar novamente para carregar o novo acesso; as gravações continuam sendo validadas no banco.
+
+Para disponibilizar o reset completo de equipe em **Ajustes**, aplique a quinta migração e implante também a função administrativa:
+
+```sh
+supabase functions deploy reset-barbershop
+```
+
+Ela valida a sessão e a função de gerente antes de excluir contas Auth de funcionários. A conta da gerente é preservada. Se a exclusão de alguma conta falhar, a função não limpa os dados da barbearia; as contas já excluídas são informadas para que a gerente possa repetir a operação. O reset apaga os profissionais e os dados operacionais, mas mantém a barbearia e suas configurações.
 
 ## Frontend
 
