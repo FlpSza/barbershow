@@ -134,6 +134,7 @@ button, input, textarea { font: inherit; }
 .checkout-modal .ant-row { margin-inline: 0 !important; }
 .checkout-modal .choice-list .ant-btn { max-width: 100%; height: auto; white-space: normal; }
 .checkout-modal .sale-line > span { min-width: 0; overflow-wrap: anywhere; }
+.checkout-appointment-notes { margin-bottom: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .choice-list, .time-choices { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .editor-choices.ant-checkbox-group { display: flex; flex-direction: column; flex-wrap: nowrap; max-height: 200px; overflow-y: auto; width: 100%; }
 .editor-choices .ant-checkbox-wrapper { margin: 0; min-height: 44px; padding: 8px; align-items: center; overflow-wrap: anywhere; }
@@ -142,7 +143,6 @@ button, input, textarea { font: inherit; }
 .checkout-total h2 { margin: 3px 0 0 !important; color: #d7a24d; font-family: var(--font-heading, 'Playfair Display'), serif; }
 .booking-steps { display: flex; gap: 6px; margin-bottom: 18px; }
 .service-choices { display: grid; gap: 12px; }
-.booking-actions { display: flex; justify-content: flex-end; width: 100%; margin-top: 18px; }
 .empty-state { padding: 32px 12px; text-align: center; }
 .app-layout.light-theme .ant-layout-sider { border-color: #cdbd9c; }
 .app-layout.light-theme .topbar { border-color: #cdbd9c; }
@@ -150,6 +150,15 @@ button, input, textarea { font: inherit; }
 
 @media (max-width: 800px) {
   input, textarea, select, .ant-input-number-input { font-size: 16px !important; }
+  body .ant-modal-root .ant-modal-wrap { display: flex; align-items: center; justify-content: center; top: var(--modal-viewport-top, 0px); bottom: auto; height: var(--modal-viewport-height, 100dvh); padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); overflow: hidden; }
+  .ant-modal-wrap .ant-modal { top: auto; margin: 0; padding-bottom: 0; max-height: 100%; }
+  .ant-modal-wrap .ant-modal-container { display: flex; flex-direction: column; max-height: calc(var(--modal-viewport-height, 100dvh) - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom))); overflow: hidden; }
+  .ant-modal-wrap .ant-modal-header, .ant-modal-wrap .ant-modal-footer { flex: none; }
+  .ant-modal-wrap .ant-modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+  .ant-modal-wrap .ant-modal-confirm .ant-modal-body { display: flex; overflow: hidden; }
+  .ant-modal-confirm-body-wrapper { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+  .ant-modal-confirm-body-wrapper .ant-modal-confirm-body { min-height: 0; overflow-y: auto; }
+  .ant-modal-confirm-body-wrapper .ant-modal-confirm-btns { flex: none; }
   .finance-period-filter { width: 100%; }
   .finance-period-desktop { display: none !important; }
   .finance-period-mobile { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }

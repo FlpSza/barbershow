@@ -315,6 +315,7 @@ function App() {
   const saveTask = useRef<Promise<void> | null>(null);
   const savePending = useRef(false);
   const saveBlocked = useRef(false);
+  const checkoutLoading = useRef(false);
   const flushCloudStateRef = useRef<() => Promise<void>>(async () => undefined);
   const loadedUser = useRef('');
   const [syncStatus, setSyncStatus] = useState('');
@@ -345,6 +346,24 @@ function App() {
     return () => {
       window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
       window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateViewport = () => {
+      document.documentElement.style.setProperty('--modal-viewport-height', `${viewport.height}px`);
+      document.documentElement.style.setProperty('--modal-viewport-top', `${viewport.offsetTop}px`);
+    };
+    updateViewport();
+    viewport.addEventListener('resize', updateViewport);
+    viewport.addEventListener('scroll', updateViewport);
+    return () => {
+      viewport.removeEventListener('resize', updateViewport);
+      viewport.removeEventListener('scroll', updateViewport);
+      document.documentElement.style.removeProperty('--modal-viewport-height');
+      document.documentElement.style.removeProperty('--modal-viewport-top');
     };
   }, []);
 
@@ -953,7 +972,73 @@ function App() {
     return true;
   };
 
-  const showCheckout = (appointment?: Appointment) => setCheckout({ appointment });
+  const showCheckout = async (appointment?: Appointment) => {
+    if (!appointment) {
+      setCheckout({});
+      return;
+    }
+    if (checkoutLoading.current) return;
+    if (!client || !shopIdRef.current) {
+      msg.error('Não foi possível atualizar o agendamento. Verifique a conexão.');
+      return;
+    }
+    checkoutLoading.current = true;
+    msg.loading({ key: 'checkout-refresh', content: 'Atualizando agendamento…', duration: 0 });
+    try {
+      await flushCloudStateRef.current();
+      if (saveBlocked.current) {
+        msg.error('Resolva o erro de sincronização antes de abrir a comanda.');
+        return;
+      }
+      if (savePending.current || saving.current) {
+        msg.error('Aguarde a sincronização das alterações antes de abrir a comanda.');
+        return;
+      }
+      const shop = shopIdRef.current;
+      const localState = stateRef.current;
+      const revision = revisionRef.current;
+      const { data: rows, error } = await client.rpc('get_barbershop_state', { p_shop_id: shop });
+      if (error) {
+        msg.error(`Não foi possível atualizar o agendamento: ${error.message}`);
+        return;
+      }
+      if (shopIdRef.current !== shop || stateRef.current !== localState || revisionRef.current !== revision || savePending.current || saving.current || saveBlocked.current) {
+        msg.warning('Os dados mudaram durante a atualização. Abra a comanda novamente.');
+        return;
+      }
+      const row = Array.isArray(rows) ? rows[0] : rows;
+      if (!row?.state?.config || !Array.isArray(row.state.pros) || !Array.isArray(row.state.services) || !Array.isArray(row.state.appts) || row.revision == null || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < revision) {
+        msg.error('Não foi possível atualizar a comanda: os dados recebidos são inválidos.');
+        return;
+      }
+      if (row.state.services.some((service: unknown) =>
+        !service || typeof service !== 'object' || !('id' in service) || typeof service.id !== 'string' || !service.id.trim()
+      )) {
+        msg.error('Há serviços sem identificação. Entre novamente como gerente e aguarde a sincronização antes de faturar.');
+        return;
+      }
+      const refreshed = normalizeBarberState(row.state as Partial<BarberState>);
+      const latestAppointment = refreshed.appts.find((item) => item.id === appointment.id);
+      stateRef.current = refreshed;
+      revisionRef.current = Number(row.revision);
+      setState(refreshed);
+      try {
+        localStorage.setItem('ar_barbearia_v2', JSON.stringify(refreshed));
+      } catch {
+        msg.warning('Os dados foram atualizados, mas não foi possível salvar o cache local.');
+      }
+      if (!latestAppointment || latestAppointment.saleId || ['faltou', 'cancelado'].includes(latestAppointment.status)) {
+        msg.warning('Este agendamento não está mais disponível para faturamento.');
+        return;
+      }
+      setCheckout({ appointment: latestAppointment });
+    } catch (error) {
+      msg.error(`Não foi possível atualizar o agendamento: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      checkoutLoading.current = false;
+      msg.destroy('checkout-refresh');
+    }
+  };
 
   const moveAppointment = (appointment: Appointment, targetProId: string, targetStart: number) => {
     const currentState = stateRef.current;
@@ -2932,6 +3017,7 @@ function CheckoutModal({
   const billableSubtotal = Math.max(0, subtotal - creditCoveredPrice);
   const finalDiscount = Math.min(billableSubtotal, discount + (redeem ? state.config.rewardValue : 0));
   const totalDue = billableSubtotal - finalDiscount;
+  const missingServices = lines.some((line) => line.type === 's' && !state.services.some((service) => service.id === line.id));
   const addLine = (id: string) => setLines((current) => {
     const type = state.services.some((item) => item.id === id) ? 's' : 'p';
     const line = current.find((item) => item.id === id && item.type === type);
@@ -2969,7 +3055,7 @@ function CheckoutModal({
       okText="Finalizar comanda"
       cancelText="Cancelar"
       width={760}
-      okButtonProps={{ disabled: !lines.length || (pay === 'fiado' && !clientId) }}
+      okButtonProps={{ disabled: !lines.length || missingServices || (pay === 'fiado' && !clientId) }}
     >
       <Form form={form} layout="vertical">
         <Row gutter={12}>
@@ -2977,6 +3063,8 @@ function CheckoutModal({
           <Col xs={24} md={6}><Form.Item label="Profissional"><Select value={proId} options={state.pros.map((item) => ({ value: item.id, label: item.name }))} onChange={setProId} /></Form.Item></Col>
           <Col xs={24} md={6}><Form.Item label="Data"><Input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Form.Item></Col>
         </Row>
+        {appointment?.notes && <div className="checkout-appointment-notes"><Text strong>Observação do agendamento</Text><div>{appointment.notes}</div></div>}
+        {missingServices && <Alert type="error" showIcon title="Um serviço do agendamento não foi encontrado. Corrija a comanda antes de faturar." />}
         <Text strong>Adicionar serviços</Text>
         <div className="choice-list">{state.services.filter((item) => item.active).map((item) => <Button key={item.id} onClick={() => addLine(item.id)}>{item.name} · {money(item.price)}</Button>)}</div>
         <Form.Item label="Adicionar produto" style={{ marginTop: 14 }}><Select placeholder="Escolher produto…" value={undefined} options={state.products.filter((item) => item.qty > 0).map((item) => ({ value: item.id, label: `${item.name} · ${money(item.price)} (${item.qty} un.)` }))} onChange={addLine} /></Form.Item>
@@ -3088,25 +3176,31 @@ function BookingModal({
       notes: 'Autoagendamento',
     });
   };
-  return <Modal title="Agende seu horário" open={open} onCancel={onClose} footer={null} destroyOnHidden>
+  return <Modal title="Agende seu horário" open={open} onCancel={onClose} destroyOnHidden footer={
+    step === 0
+      ? <Button type="primary" disabled={!serviceIds.length} onClick={next}>Escolher horário</Button>
+      : <Space>
+          <Button onClick={() => setStep(step - 1)}>Voltar</Button>
+          {step === 1
+            ? <Button type="primary" disabled={start === null} onClick={next}>Continuar</Button>
+            : <Button type="primary" onClick={() => form.submit()}>Confirmar horário</Button>}
+        </Space>
+  }>
     <div className="booking-steps"><Tag color={step === 0 ? 'gold' : 'default'}>1 · Serviços</Tag><Tag color={step === 1 ? 'gold' : 'default'}>2 · Horário</Tag><Tag color={step === 2 ? 'gold' : 'default'}>3 · Contato</Tag></div>
     {step === 0 && <>
       <Checkbox.Group value={serviceIds} onChange={(items) => setServiceIds(items as string[])} className="service-choices">
         {state.services.filter((item) => item.active).map((item) => <Checkbox key={item.id} value={item.id}>{item.name} · {item.dur} min · {money(item.price)}</Checkbox>)}
       </Checkbox.Group>
       <Select value={proId} onChange={setProId} options={[{ value: 'any', label: 'Sem preferência' }, ...state.pros.filter((item) => item.active).map((item) => ({ value: item.id, label: item.name }))]} style={{ width: '100%', marginTop: 16 }} />
-      <Button type="primary" block style={{ marginTop: 20 }} disabled={!serviceIds.length} onClick={next}>Escolher horário</Button>
     </>}
     {step === 1 && <>
       <Input type="date" min={today()} value={date} onChange={(event) => { setDate(event.target.value); setStart(null); }} />
       <div className="time-choices">{options.map((slot) => <Button key={slot.time} type={start === slot.time ? 'primary' : 'default'} onClick={() => setStart(slot.time)}>{clock(slot.time)} · {slot.professional.name}</Button>)}</div>
       {!options.length && <EmptyState text="Não há horários disponíveis. Escolha outra data ou profissional." />}
-      <Space className="booking-actions"><Button onClick={() => setStep(0)}>Voltar</Button><Button type="primary" disabled={start === null} onClick={next}>Continuar</Button></Space>
     </>}
     {step === 2 && <Form form={form} layout="vertical" onFinish={save}>
       <Form.Item name="name" label="Seu nome" rules={[{ required: true, whitespace: true }]}><Input autoFocus /></Form.Item>
       <Form.Item name="phone" label="WhatsApp" rules={[{ required: true }]}><Input /></Form.Item>
-      <Space className="booking-actions"><Button onClick={() => setStep(1)}>Voltar</Button><Button type="primary" htmlType="submit">Confirmar horário</Button></Space>
     </Form>}
   </Modal>;
 }
