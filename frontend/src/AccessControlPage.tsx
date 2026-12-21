@@ -15,6 +15,7 @@ const { Text, Title } = Typography;
 interface TeamMember {
   user_id: string;
   email: string;
+  role: 'owner' | 'staff';
   professional_id: string | null;
   permissions: StaffPermissions;
   created_at: string;
@@ -35,6 +36,9 @@ async function inviteErrorMessage(error: unknown) {
     account_already_linked: 'Este e-mail já está vinculado a outra barbearia ou função.',
     owner_required: 'Somente a gerente pode enviar convites.',
     invited_user_could_not_be_linked: 'O convite foi iniciado, mas o vínculo falhou. Atualize a equipe antes de tentar novamente.',
+    manager_link_failed: 'Não foi possível vincular essa conta como gerente. Tente novamente.',
+    manager_promotion_failed: 'Não foi possível promover essa conta a gerente. Tente novamente.',
+    invalid_member_role: 'Selecione um tipo de usuário válido.',
   };
   return knownErrors[detail] ?? detail;
 }
@@ -57,6 +61,7 @@ export default function AccessControlPage({
   const [inviteProfessionalId, setInviteProfessionalId] = useState<string>();
   const [professionalRequired, setProfessionalRequired] = useState(false);
   const [form] = Form.useForm();
+  const inviteRole = Form.useWatch('role', form) ?? 'staff';
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -71,6 +76,7 @@ export default function AccessControlPage({
     const rows = Array.isArray(data) ? data : [];
     setMembers(rows.map((member) => ({
       ...member,
+      role: member.role === 'owner' ? 'owner' : 'staff',
       permissions: normalizeStaffPermissions(member.permissions),
     })) as TeamMember[]);
     setLoading(false);
@@ -78,8 +84,15 @@ export default function AccessControlPage({
 
   useEffect(() => { void loadMembers(); }, [loadMembers]);
 
-  const inviteStaff = async (values: { email: string }) => {
-    if (!inviteProfessionalId) {
+  useEffect(() => {
+    if (inviteRole === 'owner') {
+      setInviteProfessionalId(undefined);
+      setProfessionalRequired(false);
+    }
+  }, [inviteRole]);
+
+  const inviteMember = async (values: { email: string; role: 'owner' | 'staff' }) => {
+    if (values.role === 'staff' && !inviteProfessionalId) {
       setProfessionalRequired(true);
       return;
     }
@@ -88,20 +101,30 @@ export default function AccessControlPage({
       const { data, error } = await client.functions.invoke('invite-staff', {
         body: {
           email: values.email.trim(),
-          professionalId: inviteProfessionalId,
+          role: values.role,
+          professionalId: values.role === 'staff' ? inviteProfessionalId : undefined,
           shopId,
         },
       });
       if (error) {
-        messageApi.error(`Não foi possível convidar o funcionário: ${await inviteErrorMessage(error)}`);
+        messageApi.error(`Não foi possível convidar: ${await inviteErrorMessage(error)}`);
         return;
       }
 
-      messageApi.success(data?.invited
-        ? `Convite enviado para ${values.email}. O funcionário definirá a própria senha pelo link seguro.`
-        : `Conta existente vinculada a ${professionals.find((person) => person.id === inviteProfessionalId)?.name ?? 'este profissional'}. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`);
+      const roleLabel = values.role === 'owner' ? 'gerente' : 'funcionário';
+      const successMessage = data?.invited
+        ? `Convite de ${roleLabel} enviado para ${values.email}. A pessoa definirá a própria senha pelo link seguro.`
+        : data?.promoted
+          ? `A conta existente de ${values.email} agora é gerente da barbearia.`
+          : data?.alreadyLinked
+            ? `Esta conta já está vinculada como ${roleLabel}.`
+            : values.role === 'owner'
+              ? `Conta existente vinculada como gerente. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`
+              : `Conta existente vinculada a ${professionals.find((person) => person.id === inviteProfessionalId)?.name ?? 'este profissional'}. A pessoa pode entrar com a senha atual ou usar “Esqueci minha senha”.`;
+      messageApi.success(successMessage);
       form.resetFields();
       setInviteProfessionalId(undefined);
+      setProfessionalRequired(false);
       await loadMembers();
     } catch (error) {
       messageApi.error(`Não foi possível convidar o funcionário: ${error instanceof Error ? error.message : String(error)}`);
@@ -171,21 +194,29 @@ export default function AccessControlPage({
       <div className="page-heading">
         <div>
           <Title level={2}>Acessos da equipe</Title>
-          <Text type="secondary">Escolha o que cada funcionário pode consultar e alterar. Faturamento, planos e pagamentos continuam exclusivos da gerente.</Text>
+          <Text type="secondary">Configure os acessos dos funcionários. Gerentes têm acesso completo à barbearia.</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => void loadMembers()} loading={loading}>Atualizar</Button>
       </div>
 
-      <Card title="Convidar funcionário" className="section-card">
-        <Text type="secondary">O convite chega por e-mail com um link para a pessoa criar a própria senha. Senhas nunca são enviadas por e-mail.</Text>
-        <Form form={form} layout="vertical" onFinish={(values) => void inviteStaff(values)} className="invite-form">
+      <Card title="Convidar usuário" className="section-card">
+        <Text type="secondary">Novos usuários recebem um link por e-mail para criar a própria senha. Senhas nunca são enviadas por e-mail.</Text>
+        <Form form={form} layout="vertical" onFinish={(values) => void inviteMember(values)} className="invite-form">
           <Row gutter={12} align="bottom">
-            <Col xs={24} md={9}>
-              <Form.Item name="email" label="E-mail do funcionário" rules={[{ required: true }, { type: 'email', message: 'Informe um e-mail válido.' }]}>
-                <Input type="email" autoComplete="email" placeholder="funcionario@exemplo.com" />
+            <Col xs={24} md={inviteRole === 'staff' ? 8 : 10}>
+              <Form.Item name="email" label="E-mail" rules={[{ required: true }, { type: 'email', message: 'Informe um e-mail válido.' }]}>
+                <Input type="email" autoComplete="email" placeholder="pessoa@exemplo.com" />
               </Form.Item>
             </Col>
-            <Col xs={24} md={9}>
+            <Col xs={24} md={inviteRole === 'staff' ? 5 : 6}>
+              <Form.Item name="role" label="Tipo de usuário" initialValue="staff" rules={[{ required: true }]}>
+                <Select options={[
+                  { value: 'staff', label: 'Funcionário' },
+                  { value: 'owner', label: 'Gerente · acesso completo' },
+                ]} />
+              </Form.Item>
+            </Col>
+            {inviteRole === 'staff' && <Col xs={24} md={7}>
               <Form.Item
                 label="Profissional vinculado"
                 required
@@ -206,8 +237,8 @@ export default function AccessControlPage({
                   }}
                 />
               </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
+            </Col>}
+            <Col xs={24} md={inviteRole === 'staff' ? 4 : 8}>
               <Form.Item>
                 <Button type="primary" htmlType="submit" icon={<UserAddOutlined />} loading={inviting} block>Enviar convite</Button>
               </Form.Item>
@@ -218,60 +249,64 @@ export default function AccessControlPage({
 
       {loadError && <Alert type="error" showIcon title="Não foi possível carregar a equipe." description={loadError} className="section-card" />}
       {loading ? <div className="access-loading"><Spin /></div> : members.length === 0 ? (
-        <Card><Text type="secondary">Ainda não há funcionários vinculados a esta barbearia.</Text></Card>
+        <Card><Text type="secondary">Ainda não há outros usuários vinculados a esta barbearia.</Text></Card>
       ) : (
         <div className="access-members">
           {members.map((member) => {
             const professional = professionals.find((person) => person.id === member.professional_id);
             return <Card
               key={member.user_id}
-              title={<Space direction="vertical" size={0}><Text strong>{member.email}</Text><Text type="secondary">{professional?.name ?? 'Profissional não encontrado'}</Text></Space>}
+              title={<Space direction="vertical" size={0}><Text strong>{member.email}</Text><Text type="secondary">{member.role === 'owner' ? 'Gerente · acesso completo' : professional?.name ?? 'Profissional não encontrado'}</Text></Space>}
               extra={savingMember === member.user_id ? <Spin size="small" /> : null}
             >
-              <Form.Item label="Profissional vinculado">
-                <Select
-                  value={member.professional_id ?? undefined}
-                  options={professionals.map((person) => ({ value: person.id, label: person.name }))}
-                  disabled={savingMember === member.user_id}
-                  onChange={(value) => void changeProfessional(member, value)}
-                />
-              </Form.Item>
-              <div className="permission-list">
-                {staffModules.map((module) => {
-                  const { key, label, editLabel } = module;
-                  const fixedReadOnly = 'fixedReadOnly' in module && module.fixedReadOnly;
-                  const permission = member.permissions[key];
-                  const viewDisabled = key === 'self' && (!member.permissions.agenda.view || !member.permissions.services.view);
-                  const editDisabled = !!fixedReadOnly ||
-                    !permission.view ||
-                    (key === 'agenda' && !member.permissions.services.view) ||
-                    (key === 'self' && (!member.permissions.agenda.edit || !member.permissions.services.view));
-                  return <div className="permission-row" key={key}>
-                    <div className="permission-module">
-                      <Text strong>{label}</Text>
-                      {fixedReadOnly && <Text type="secondary">Somente consulta</Text>}
-                    </div>
-                    <label className="permission-control">
-                      <span>Ver</span>
-                      <Switch
-                        size="small"
-                        checked={permission.view}
-                        disabled={savingMember === member.user_id || viewDisabled}
-                        onChange={(checked) => void updatePermission(member, key, 'view', checked)}
-                      />
-                    </label>
-                    <label className="permission-control permission-edit">
-                      <span>{editLabel}</span>
-                      <Switch
-                        size="small"
-                        checked={permission.edit}
-                        disabled={savingMember === member.user_id || editDisabled}
-                        onChange={(checked) => void updatePermission(member, key, 'edit', checked)}
-                      />
-                    </label>
-                  </div>;
-                })}
-              </div>
+              {member.role === 'owner' ? (
+                <Alert type="info" showIcon message="Gerente" description="Esta conta tem acesso completo à barbearia e pode administrar os demais usuários." />
+              ) : <>
+                <Form.Item label="Profissional vinculado">
+                  <Select
+                    value={member.professional_id ?? undefined}
+                    options={professionals.map((person) => ({ value: person.id, label: person.name }))}
+                    disabled={savingMember === member.user_id}
+                    onChange={(value) => void changeProfessional(member, value)}
+                  />
+                </Form.Item>
+                <div className="permission-list">
+                  {staffModules.map((module) => {
+                    const { key, label, editLabel } = module;
+                    const fixedReadOnly = 'fixedReadOnly' in module && module.fixedReadOnly;
+                    const permission = member.permissions[key];
+                    const viewDisabled = key === 'self' && (!member.permissions.agenda.view || !member.permissions.services.view);
+                    const editDisabled = !!fixedReadOnly ||
+                      !permission.view ||
+                      (key === 'agenda' && !member.permissions.services.view) ||
+                      (key === 'self' && (!member.permissions.agenda.edit || !member.permissions.services.view));
+                    return <div className="permission-row" key={key}>
+                      <div className="permission-module">
+                        <Text strong>{label}</Text>
+                        {fixedReadOnly && <Text type="secondary">Somente consulta</Text>}
+                      </div>
+                      <label className="permission-control">
+                        <span>Ver</span>
+                        <Switch
+                          size="small"
+                          checked={permission.view}
+                          disabled={savingMember === member.user_id || viewDisabled}
+                          onChange={(checked) => void updatePermission(member, key, 'view', checked)}
+                        />
+                      </label>
+                      <label className="permission-control permission-edit">
+                        <span>{editLabel}</span>
+                        <Switch
+                          size="small"
+                          checked={permission.edit}
+                          disabled={savingMember === member.user_id || editDisabled}
+                          onChange={(checked) => void updatePermission(member, key, 'edit', checked)}
+                        />
+                      </label>
+                    </div>;
+                  })}
+                </div>
+              </>}
             </Card>;
           })}
         </div>

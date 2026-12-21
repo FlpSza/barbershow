@@ -9,10 +9,11 @@ No SQL Editor do projeto, execute as migrações nesta ordem:
 1. [`20261219170000_initial_schema.sql`](./supabase/migrations/20261219170000_initial_schema.sql)
 2. [`20261219203000_staff_scope_and_business_features.sql`](./supabase/migrations/20261219203000_staff_scope_and_business_features.sql)
 3. [`20261219214000_access_control_and_invites.sql`](./supabase/migrations/20261219214000_access_control_and_invites.sql)
+4. [`20261221010000_invite_co_managers.sql`](./supabase/migrations/20261221010000_invite_co_managers.sql)
 
-Se as duas primeiras já foram executadas, execute somente a terceira. Ela é uma migração nova e aditiva, criada sem modificar os arquivos já aplicados. Execute-a uma única vez.
+Se as três primeiras já foram executadas, execute somente a quarta. Ela é uma migração nova, criada sem modificar os arquivos já aplicados. Execute-a uma única vez.
 
-A terceira migração configura permissões por funcionário, leitura financeira agregada e validações de gravação no PostgreSQL. Faturamento, pagamentos/renovações e edição de planos permanecem exclusivos da gerente. Funcionários recebem apenas informações do profissional vinculado; os módulos visíveis e editáveis podem ser configurados na tela **Acessos**.
+A terceira migração configura permissões por funcionário, leitura financeira agregada e validações de gravação no PostgreSQL. A quarta permite listar outros gerentes em **Acessos**. Funcionários recebem apenas informações do profissional vinculado; os módulos visíveis e editáveis podem ser configurados na tela **Acessos**.
 
 ## Convites por e-mail
 
@@ -35,7 +36,7 @@ No Supabase, configure:
 - **Authentication → SMTP Settings**: SMTP de produção. O serviço de e-mail padrão do Supabase é limitado para testes e pode não entregar convites a qualquer endereço.
 - **Authentication → Email Templates → Invite user**: mantenha o link de confirmação/invite do Supabase (por exemplo `{{ .ConfirmationURL }}`). A função define o redirecionamento para a tela de criação de senha.
 
-A gerente entra no frontend, abre **Acessos**, informa o e-mail e associa um profissional. Cada conta fica vinculada a um único profissional e barbearia. O funcionário pode sair e entrar novamente para carregar permissões atualizadas; as gravações continuam sendo validadas no banco.
+A gerente entra no frontend, abre **Acessos** e escolhe **Funcionário** ou **Gerente**. Funcionários precisam ser associados a um profissional ativo; gerentes recebem acesso completo e não precisam desse vínculo. Cada conta fica vinculada a uma única barbearia. O usuário pode sair e entrar novamente para carregar o novo acesso; as gravações continuam sendo validadas no banco.
 
 ## Frontend
 

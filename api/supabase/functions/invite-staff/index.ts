@@ -29,22 +29,26 @@ Deno.serve(async (request) => {
   const authorization = request.headers.get('Authorization');
   if (!authorization) return respond(401, { error: 'authentication_required' });
 
-  let body: { email?: string; shopId?: string; professionalId?: string };
+  let body: { email?: string; shopId?: string; professionalId?: string; role?: string };
   try {
     const parsed: unknown = await request.json();
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return respond(400, { error: 'invalid_request_body' });
     }
-    body = parsed as { email?: string; shopId?: string; professionalId?: string };
+    body = parsed as { email?: string; shopId?: string; professionalId?: string; role?: string };
   } catch {
     return respond(400, { error: 'invalid_request_body' });
   }
 
-  const email = body.email?.trim().toLowerCase();
-  const shopId = body.shopId?.trim();
-  const professionalId = body.professionalId?.trim();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !shopId || !professionalId) {
-    return respond(400, { error: 'email_shop_and_professional_required' });
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const shopId = typeof body.shopId === 'string' ? body.shopId.trim() : '';
+  const professionalId = typeof body.professionalId === 'string' ? body.professionalId.trim() : '';
+  const role = body.role ?? 'staff';
+  if (role !== 'owner' && role !== 'staff') {
+    return respond(400, { error: 'invalid_member_role' });
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !shopId || (role === 'staff' && !professionalId)) {
+    return respond(400, { error: role === 'staff' ? 'email_shop_and_professional_required' : 'email_and_shop_required' });
   }
 
   let redirectTo: string;
@@ -82,14 +86,16 @@ Deno.serve(async (request) => {
   }
   if (managerMembership?.role !== 'owner') return respond(403, { error: 'owner_required' });
 
-  const { data: stateRows, error: stateError } = await userClient.rpc('get_barbershop_state', {
-    p_shop_id: shopId,
-  });
-  const stateRow = Array.isArray(stateRows) ? stateRows[0] : stateRows;
-  if (stateError || !stateRow?.state?.pros?.some((person: { id?: string; active?: boolean }) =>
-    person.id === professionalId && person.active === true,
-  )) {
-    return respond(400, { error: stateError?.message ?? 'professional_not_found' });
+  if (role === 'staff') {
+    const { data: stateRows, error: stateError } = await userClient.rpc('get_barbershop_state', {
+      p_shop_id: shopId,
+    });
+    const stateRow = Array.isArray(stateRows) ? stateRows[0] : stateRows;
+    if (stateError || !stateRow?.state?.pros?.some((person: { id?: string; active?: boolean }) =>
+      person.id === professionalId && person.active === true,
+    )) {
+      return respond(400, { error: stateError?.message ?? 'professional_not_found' });
+    }
   }
 
   const { data: existingUserId, error: lookupError } = await userClient.rpc('lookup_barbershop_user_by_email', {
@@ -101,18 +107,20 @@ Deno.serve(async (request) => {
     return respond(500, { error: 'account_lookup_failed' });
   }
 
-  const { data: linkedProfessional, error: professionalError } = await serviceClient
-    .from('barbershop_members')
-    .select('user_id')
-    .eq('shop_id', shopId)
-    .eq('professional_id', professionalId)
-    .maybeSingle();
-  if (professionalError) {
-    console.error('Professional assignment check failed:', professionalError.message);
-    return respond(500, { error: 'professional_assignment_check_failed' });
-  }
-  if (linkedProfessional && linkedProfessional.user_id !== existingUserId) {
-    return respond(409, { error: 'professional_already_linked' });
+  if (role === 'staff') {
+    const { data: linkedProfessional, error: professionalError } = await serviceClient
+      .from('barbershop_members')
+      .select('user_id')
+      .eq('shop_id', shopId)
+      .eq('professional_id', professionalId)
+      .maybeSingle();
+    if (professionalError) {
+      console.error('Professional assignment check failed:', professionalError.message);
+      return respond(500, { error: 'professional_assignment_check_failed' });
+    }
+    if (linkedProfessional && linkedProfessional.user_id !== existingUserId) {
+      return respond(409, { error: 'professional_already_linked' });
+    }
   }
 
   if (existingUserId) {
@@ -127,10 +135,45 @@ Deno.serve(async (request) => {
     }
 
     if (existingMembership) {
-      if (existingMembership.shop_id === shopId && existingMembership.professional_id === professionalId && existingMembership.role === 'staff') {
-        return respond(200, { invited: false, alreadyLinked: true });
+      if (existingMembership.shop_id !== shopId) {
+        return respond(409, { error: 'account_already_linked' });
+      }
+      if (role === 'owner') {
+        if (existingMembership.role === 'owner') {
+          return respond(200, { invited: false, alreadyLinked: true, role });
+        }
+        const { data: promotedMembership, error: promoteError } = await serviceClient
+          .from('barbershop_members')
+          .update({ role: 'owner', professional_id: null })
+          .eq('user_id', existingUserId)
+          .eq('shop_id', shopId)
+          .select('user_id')
+          .maybeSingle();
+        if (promoteError) {
+          console.error('Existing account could not be promoted:', promoteError.message);
+          return respond(500, { error: 'manager_promotion_failed' });
+        }
+        if (!promotedMembership) return respond(409, { error: 'account_already_linked' });
+        return respond(200, { invited: false, alreadyLinked: false, promoted: true, role });
+      }
+      if (existingMembership.professional_id === professionalId && existingMembership.role === 'staff') {
+        return respond(200, { invited: false, alreadyLinked: true, role });
       }
       return respond(409, { error: 'account_already_linked' });
+    }
+
+    if (role === 'owner') {
+      const { error: addManagerError } = await serviceClient.from('barbershop_members').insert({
+        user_id: existingUserId,
+        shop_id: shopId,
+        role: 'owner',
+        professional_id: null,
+      });
+      if (addManagerError) {
+        console.error('Existing account could not be linked as manager:', addManagerError.message);
+        return respond(500, { error: 'manager_link_failed' });
+      }
+      return respond(200, { invited: false, alreadyLinked: false, role });
     }
 
     const { error: addError } = await userClient.rpc('add_barbershop_member', {
@@ -141,7 +184,7 @@ Deno.serve(async (request) => {
       console.error('Existing account could not be linked:', addError.message);
       return respond(400, { error: addError.message });
     }
-    return respond(200, { invited: false, alreadyLinked: false });
+    return respond(200, { invited: false, alreadyLinked: false, role });
   }
 
   const { data: inviteData, error: inviteError } = await serviceClient.auth.admin.inviteUserByEmail(email, {
@@ -155,8 +198,8 @@ Deno.serve(async (request) => {
   const { error: insertError } = await serviceClient.from('barbershop_members').insert({
     user_id: inviteData.user.id,
     shop_id: shopId,
-    role: 'staff',
-    professional_id: professionalId,
+    role,
+    professional_id: role === 'staff' ? professionalId : null,
   });
   if (insertError) {
     const { error: cleanupError } = await serviceClient.auth.admin.deleteUser(inviteData.user.id);
@@ -165,5 +208,5 @@ Deno.serve(async (request) => {
     return respond(500, { error: 'invited_user_could_not_be_linked' });
   }
 
-  return respond(200, { invited: true, alreadyLinked: false });
+  return respond(200, { invited: true, alreadyLinked: false, role });
 });
