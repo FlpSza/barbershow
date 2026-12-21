@@ -433,6 +433,15 @@ function App() {
           : errorText);
       return;
     }
+    const needsProfessionalIds = membership.role === 'owner'
+      && Array.isArray(row.state.pros)
+      && row.state.pros.some((professional: unknown) =>
+        !professional
+        || typeof professional !== 'object'
+        || !('id' in professional)
+        || typeof professional.id !== 'string'
+        || !professional.id.trim(),
+      );
     const loaded = normalizeBarberState(row.state as Partial<BarberState>);
     stateRef.current = loaded;
     setState(loaded);
@@ -448,7 +457,8 @@ function App() {
     setStaffPermissions(normalizeStaffPermissions(membership.permissions));
     setShopId(membership.shop_id);
     setSyncStatus(`Sincronizado · ${activeSession.user.email ?? ''}`);
-  }, [client]);
+    if (needsProfessionalIds) updateState((current) => current);
+  }, [client, updateState]);
 
   useEffect(() => {
     if (!client) {
@@ -557,7 +567,12 @@ function App() {
     edit(current ? 'Editar profissional' : 'Adicionar profissional', professionalFields, current ?? {
       id: uid(), name: '', color: '#c9974a', comS: 50, comP: 10, active: true,
     }, (values) => {
-      const saved = { ...values, name: String(values.name).trim() } as unknown as Professional;
+      const saved = {
+        ...current,
+        ...values,
+        id: current?.id ?? uid(),
+        name: String(values.name).trim(),
+      } as Professional;
       updateState((db) => ({
         ...db,
         pros: current ? db.pros.map((item) => item.id === current.id ? saved : item) : [...db.pros, saved],
